@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160">
+  <path d="M28 132V36h88v96" fill="none" stroke="#141B2D" stroke-width="16"/>
+  <rect x="48" y="88" width="16" height="28" fill="#141B2D"/>
+  <rect x="72" y="68" width="16" height="48" fill="#141B2D"/>
+  <rect x="96" y="48" width="16" height="68" fill="#16A34A"/>
+  <text x="156" y="108" fill="#141B2D" font-family="Inter, Helvetica, Arial, sans-serif" font-size="78" font-weight="700" letter-spacing="-2">Chartroom</text>
+</svg>
