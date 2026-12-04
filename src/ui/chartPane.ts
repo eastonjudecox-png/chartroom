@@ -9,6 +9,15 @@ import {
 } from 'lightweight-charts';
 import type { Candle } from '../data/types';
 import type { PatternHit } from '../engine/patterns';
+import { formatPx, minMoveFor } from './format';
+
+function priceFormat(reference: number) {
+  return {
+    type: 'custom' as const,
+    minMove: minMoveFor(reference),
+    formatter: (price: number) => formatPx(price),
+  };
+}
 
 export class ChartPane {
   private chart: IChartApi | null = null;
@@ -66,6 +75,8 @@ export class ChartPane {
       this.mode = 'candle';
       this.bindCrosshair(onCrosshair);
     }
+    const reference = rows[rows.length - 1]?.close ?? rows[0]?.close ?? 1;
+    this.candles?.applyOptions({ priceFormat: priceFormat(reference) });
     const data = rows.map((row) => ({
       time: row.time as UTCTimestamp,
       open: row.open,
@@ -101,6 +112,8 @@ export class ChartPane {
       this.mode = 'line';
       this.bindCrosshair(onCrosshair);
     }
+    const reference = points[points.length - 1]?.value ?? points[0]?.value ?? 1;
+    this.line?.applyOptions({ priceFormat: priceFormat(reference) });
     const data = points
       .filter((point) => point.value > 0)
       .map((point) => ({ time: point.time as UTCTimestamp, value: point.value }));
@@ -122,10 +135,10 @@ export class ChartPane {
       }
       if ('open' in row && 'high' in row && 'low' in row && 'close' in row) {
         const bar = row as { open: number; high: number; low: number; close: number };
-        onCrosshair(`O ${bar.open}  H ${bar.high}  L ${bar.low}  C ${bar.close}`);
+        onCrosshair(`O ${formatPx(bar.open)}  H ${formatPx(bar.high)}  L ${formatPx(bar.low)}  C ${formatPx(bar.close)}`);
       } else if ('value' in row) {
         const point = row as { value: number };
-        onCrosshair(`Price ${point.value}`);
+        onCrosshair(`Price ${formatPx(point.value)}`);
       }
     });
   }
