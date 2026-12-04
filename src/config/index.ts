@@ -93,7 +93,26 @@ export const config = {
   ] as const,
 
   chartAttribution: 'Charts by TradingView Lightweight Charts (Apache-2.0).',
+
+  premium: {
+    monthlyCad: 7.99,
+    yearlyCad: 59,
+  },
 } as const;
+
+/**
+ * Checkout link for Premium. Set VITE_PREMIUM_CHECKOUT_URL at build time.
+ * Empty means the pay button does not navigate.
+ */
+export const PREMIUM_CHECKOUT_URL: string = readCheckoutUrl();
+
+function readCheckoutUrl(): string {
+  const raw = import.meta.env.VITE_PREMIUM_CHECKOUT_URL;
+  if (typeof raw !== 'string') return '';
+  const url = raw.trim();
+  if (!/^https?:\/\//i.test(url)) return '';
+  return url;
+}
 
 export type IntervalId = (typeof config.intervals)[number]['id'];
 export type AccountCurrency = (typeof config.currencies)[number];

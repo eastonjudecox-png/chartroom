@@ -12,7 +12,7 @@ Chartroom is a static, client-side paper trading and trading-education app. It i
 - Positions with unrealized P&L, full and partial close, and a history of fills and closed trades. CSV export includes journal notes.
 - Memes: a high-risk Solana token feed with new and trending tabs, search, a candle chart, and spot buys/sells on the same paper balance. No leverage on memes. No buy links.
 - Learn: short explainers plus a searchable glossary. Trading terms on the ticket open a tap tooltip.
-- Beginner and Pro modes. Beginner uses plain language and hides mark, funding, and size-mode controls. The choice is saved on this device.
+- Beginner paper trading stays free, with no account. Premium (advanced charts, meme details, and the pro ticket) is a Pay for Premium screen. The entitlement check is a stub until server-side payment verification exists.
 - Risk check on the ticket: margin as a share of the paper account, notional, liquidation distance, and money at risk if the stop fills, including estimated fees. Warns above a configurable share of the account (default 2%) and when no stop is set.
 - Trade journal sheet after an open and after a close. Skip is allowed. Notes are editable in History and Journal.
 - Paper account in a chosen currency (default 10,000 CAD) with a live USD conversion rate on screen.
@@ -38,7 +38,7 @@ src/ui            Shell, screens, chart, formatting
 The simulation does not talk to the network. `src/engine` is covered by unit tests (`npm test`). A future subscription product can plug in at the edges without rewriting the matcher:
 
 - **Auth:** replace the device passcode gate. Do not treat the passcode hash as an account password.
-- **Billing:** a subscription check can sit in front of `App.start`. The paper engine does not know about plans.
+- **Billing:** `hasPremium()` in `src/premium/entitlement.ts` is the only entitlement check. It returns false until a server verifies payment. The checkout link is `VITE_PREMIUM_CHECKOUT_URL` (`PREMIUM_CHECKOUT_URL`). Do not treat a local flag as paid.
 - **Sync:** `AccountStore` already speaks to a small `KeyValueStorage`. A signed-in sync adapter can replace `localStorage` and run `migrate()` on payloads from the server. The schema version is the hook.
 
 ## Market data

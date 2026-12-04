@@ -31,6 +31,7 @@ import {
   type ViewModel,
 } from './view';
 import { assessRisk } from '../engine/risk';
+import { hasPremium } from '../premium/entitlement';
 
 interface JournalDraft {
   title: string;
@@ -48,7 +49,7 @@ interface JournalDraft {
   lesson: string;
 }
 
-const routes: Route[] = ['markets', 'chart', 'trade', 'memes', 'meme', 'history', 'journal', 'learn', 'settings'];
+const routes: Route[] = ['markets', 'chart', 'trade', 'memes', 'meme', 'history', 'journal', 'learn', 'settings', 'premium'];
 
 export class App {
   private readonly hub = new MarketHub();
@@ -192,11 +193,11 @@ export class App {
     const symbol = quote ? settings.lastSymbol : this.hub.quotes[0]?.coin ?? settings.lastSymbol;
     const interval = (config.intervals.some((item) => item.id === settings.interval) ? settings.interval : '1h') as IntervalId;
     const candles = this.hub.candlesFor(symbol, interval);
-    const patterns = settings.patternOverlay ? detectPatterns(candles) : [];
+    const patterns = hasPremium() && settings.patternOverlay ? detectPatterns(candles) : [];
     const memes = this.memeQuery.trim() && this.memeSearch ? this.memeSearch : this.memeTab === 'new' ? this.memeNew : this.memeTrend;
     return {
       route: this.route,
-      mode: settings.mode,
+      mode: hasPremium() ? 'pro' : 'beginner',
       settings,
       book,
       journal: this.store.snapshot.journal,
@@ -259,9 +260,6 @@ export class App {
     document.querySelectorAll<HTMLElement>('[data-action="nav"]').forEach((button) => {
       button.classList.toggle('active', button.dataset.route === this.route || (this.route === 'meme' && button.dataset.route === 'memes'));
     });
-    document.querySelectorAll<HTMLElement>('[data-action="mode"]').forEach((button) => {
-      button.classList.toggle('active', button.dataset.mode === view.mode);
-    });
     const fx = document.querySelector('[data-live="fx"]');
     if (fx) fx.textContent = view.fxLabel;
     const status = document.querySelector<HTMLElement>('[data-live="status"]');
@@ -302,7 +300,7 @@ export class App {
       else this.chart.setLine(this.memeTicks, (text) => this.readout(text), fit);
     } else {
       const candles = this.hub.candlesFor(view.symbol, view.interval);
-      this.chart.setCandles(candles, view.settings.patternOverlay ? view.patterns : null, (text) => this.readout(text), fit);
+      this.chart.setCandles(candles, hasPremium() && view.settings.patternOverlay ? view.patterns : null, (text) => this.readout(text), fit);
     }
     if (fit) this.lastFit = fitKey;
     document.querySelectorAll<HTMLImageElement>('img[data-fallback]').forEach((img) => {
@@ -356,11 +354,6 @@ export class App {
     else if (action === 'pass-go') await this.submitPass();
     else if (action === 'nav') this.go(button.dataset.route as Route);
     else if (action === 'more') document.getElementById('more-menu')?.classList.toggle('hidden');
-    else if (action === 'mode') {
-      this.capture();
-      this.store.patchSettings({ mode: button.dataset.mode === 'pro' ? 'pro' : 'beginner' });
-      this.renderScreen();
-    }
     else if (action === 'lock') this.lock();
     else if (action === 'favorite') {
       event.stopPropagation();
@@ -385,7 +378,11 @@ export class App {
       this.store.patchSettings({ interval: button.dataset.interval });
       this.lastFit = '';
       this.renderScreen();
-    }     else if (action === 'pattern-toggle') {
+    } else if (action === 'pattern-toggle') {
+      if (!hasPremium()) {
+        this.go('premium');
+        return;
+      }
       this.store.patchSettings({ patternOverlay: !this.settings().patternOverlay });
       this.lastFit = '';
       this.renderScreen();
@@ -603,7 +600,7 @@ export class App {
         maxLeverage: Math.min(this.settings().maxLeverage, quote.maxLeverage || this.settings().maxLeverage),
         szDecimals: quote.szDecimals,
         sizing: {
-          mode: view.mode === 'beginner' ? 'margin' : this.ticket.sizing,
+          mode: hasPremium() ? this.ticket.sizing : 'margin',
           value: Number(this.ticket.amount),
         },
         orderType: this.ticket.orderType,
@@ -854,7 +851,7 @@ export class App {
     const quote = this.hub.quote(view.symbol);
     if (!quote?.price) return;
     const ref = this.ticket.orderType === 'limit' && Number(this.ticket.limit) > 0 ? Number(this.ticket.limit) : quote.price;
-    const sizing = view.mode === 'beginner' ? 'margin' : this.ticket.sizing;
+    const sizing = hasPremium() ? this.ticket.sizing : 'margin';
     const amount = Number(this.ticket.amount) || 0;
     const margin = sizing === 'notional' ? amount / this.ticket.leverage : sizing === 'quantity' ? (amount * ref * view.fx) / this.ticket.leverage : amount;
     const risk = assessRisk({
@@ -906,7 +903,7 @@ export class App {
         this.chart.mount(host);
         const candles = this.hub.candlesFor(view.symbol, view.interval);
         const fitKey = `${view.symbol}|${view.interval}|${candles.length}`;
-        this.chart.setCandles(candles, view.settings.patternOverlay ? detectPatterns(candles) : null, (text) => this.readout(text), this.lastFit !== fitKey);
+        this.chart.setCandles(candles, hasPremium() && view.settings.patternOverlay ? detectPatterns(candles) : null, (text) => this.readout(text), this.lastFit !== fitKey);
         this.lastFit = fitKey;
       }
     }
@@ -1071,6 +1068,7 @@ export class App {
     this.memeChartLabel = 'Loading candles…';
     this.orderError = '';
     this.renderScreen();
+    if (!hasPremium()) return;
     const loaded = await this.memes.candles(this.activeMeme);
     if (loaded.candles.length) {
       this.memeCandles = loaded.candles;
@@ -1125,7 +1123,7 @@ export class App {
   private openTerm(id: string, anchor: HTMLElement): void {
     const term = findTerm(id);
     if (!term) return;
-    const text = this.settings().mode === 'beginner' && term.beginner ? term.beginner : term.short;
+    const text = !hasPremium() && term.beginner ? term.beginner : term.short;
     this.openNote(term.term, text, anchor, true);
   }
 
