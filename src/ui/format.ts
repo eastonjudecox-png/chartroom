@@ -17,21 +17,67 @@ export function esc(value: string): string {
   });
 }
 
+export interface DecimalFormatOptions {
+  /** Significant digits kept when |value| < 1. Default 4. */
+  significant?: number;
+  /** Maximum fraction digits when |value| >= 1. Default 4. */
+  maxFraction?: number;
+  /** Insert thousands separators. Default true. */
+  grouping?: boolean;
+}
+
+/**
+ * Plain decimal text. Never uses exponential notation.
+ * Values below 1 keep about four significant digits after the leading zeros.
+ * Trailing zeros are removed. 9.04e-6 renders as 0.00000904.
+ */
+export function formatDecimal(value: number, options: DecimalFormatOptions = {}): string {
+  if (!Number.isFinite(value)) return '—';
+  if (value === 0) return '0';
+  const significant = options.significant ?? 4;
+  const maxFraction = options.maxFraction ?? 4;
+  const grouping = options.grouping !== false;
+  const negative = value < 0;
+  const abs = Math.abs(value);
+  const places = abs >= 1 ? maxFraction : fractionPlaces(abs, significant);
+  const fixed = abs.toFixed(places);
+  const body = grouping ? groupThousands(trimTrailingZeros(fixed)) : trimTrailingZeros(fixed);
+  return negative ? `-${body}` : body;
+}
+
+/** Smallest price step that still shows the last significant digit. */
+export function minMoveFor(value: number): number {
+  const abs = Math.abs(value);
+  if (!(abs > 0) || !Number.isFinite(abs)) return 0.01;
+  const places = abs >= 1 ? 4 : fractionPlaces(abs, 4);
+  return 10 ** -Math.min(places, 12);
+}
+
+function fractionPlaces(abs: number, significant: number): number {
+  const exp = Math.floor(Math.log10(abs));
+  const scaled = abs / 10 ** exp;
+  const magnitude = scaled >= 10 ? exp + 1 : scaled < 1 ? exp - 1 : exp;
+  return Math.min(40, Math.max(0, -magnitude + significant - 1));
+}
+
+function trimTrailingZeros(fixed: string): string {
+  if (!fixed.includes('.')) return fixed;
+  const trimmed = fixed.replace(/0+$/, '').replace(/\.$/, '');
+  return trimmed === '-0' || trimmed === '' ? '0' : trimmed;
+}
+
+function groupThousands(value: string): string {
+  const negative = value.startsWith('-');
+  const body = negative ? value.slice(1) : value;
+  const [whole, fraction] = body.split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const joined = fraction !== undefined && fraction !== '' ? `${grouped}.${fraction}` : grouped;
+  return negative ? `-${joined}` : joined;
+}
+
 export function formatPx(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  const abs = Math.abs(value);
-  if (abs > 0 && abs < 0.00001) return value.toExponential(2);
-  if (abs > 0 && abs < 0.01) {
-    return new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 }).format(value);
-  }
-  let digits = 2;
-  if (abs >= 100) digits = 2;
-  else if (abs >= 1) digits = 3;
-  else digits = 4;
-  return new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: Math.min(2, digits),
-    maximumFractionDigits: digits,
-  }).format(value);
+  return formatDecimal(value);
 }
 
 export function formatPct(value: number | null | undefined, digits = 2): string {
@@ -42,11 +88,33 @@ export function formatPct(value: number | null | undefined, digits = 2): string 
 
 export function formatMoney(value: number, currency: string): string {
   if (!Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  if (abs !== 0 && abs < 0.01) {
+    const { prefix, suffix } = currencyAffix(currency);
+    return `${value < 0 ? '-' : ''}${prefix}${formatDecimal(abs)}${suffix}`;
+  }
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency,
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value);
+}
+
+function currencyAffix(currency: string): { prefix: string; suffix: string } {
+  const parts = new Intl.NumberFormat('en-US', { style: 'currency', currency }).formatToParts(1);
+  let prefix = '';
+  let suffix = '';
+  let seenNumber = false;
+  for (const part of parts) {
+    if (part.type === 'integer' || part.type === 'group' || part.type === 'decimal' || part.type === 'fraction') {
+      seenNumber = true;
+      continue;
+    }
+    if (seenNumber) suffix += part.value;
+    else prefix += part.value;
+  }
+  return { prefix, suffix };
 }
 
 export function formatCompactUsd(value?: number): string {
@@ -66,8 +134,11 @@ export function formatCompactUsd(value?: number): string {
 
 export function formatSize(value: number, decimals = 4): string {
   if (!Number.isFinite(value)) return '—';
-  const digits = Math.min(8, Math.max(0, decimals));
-  return new Intl.NumberFormat('en-US', { maximumFractionDigits: digits }).format(value);
+  const places = Math.min(8, Math.max(0, decimals));
+  if (value !== 0 && Math.abs(value) < 1) {
+    return formatDecimal(value, { significant: Math.max(4, places), grouping: true });
+  }
+  return formatDecimal(value, { maxFraction: places, grouping: true });
 }
 
 export function formatAge(ts?: number, now = Date.now()): string {

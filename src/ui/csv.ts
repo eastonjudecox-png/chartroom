@@ -1,7 +1,8 @@
 import type { Book, JournalEntry } from '../engine/types';
+import { formatDecimal } from './format';
 
 function cell(value: string | number | undefined): string {
-  const text = value === undefined ? '' : String(value);
+  const text = value === undefined ? '' : typeof value === 'number' ? formatDecimal(value, { grouping: false }) : value;
   if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
 }
