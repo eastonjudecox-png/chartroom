@@ -1,4 +1,5 @@
-import { config, type ExperienceMode, type IntervalId } from '../config';
+import { config, PREMIUM_CHECKOUT_URL, type ExperienceMode, type IntervalId } from '../config';
+import { hasPremium } from '../premium/entitlement';
 import type { FeedStatus, Quote } from '../data/types';
 import type { MemeToken } from '../data/memes/types';
 import { assessRisk, type RiskView } from '../engine/risk';
@@ -24,7 +25,7 @@ import {
 } from './format';
 import { icons, markSvg } from './icons';
 
-export type Route = 'markets' | 'chart' | 'trade' | 'memes' | 'meme' | 'history' | 'journal' | 'learn' | 'settings';
+export type Route = 'markets' | 'chart' | 'trade' | 'memes' | 'meme' | 'history' | 'journal' | 'learn' | 'settings' | 'premium';
 
 export interface TicketDraft {
   side: Side;
@@ -84,6 +85,7 @@ const titles: Record<Route, [string, string]> = {
   journal: ['Journal', 'Notes attached to your trades'],
   learn: ['Learn', 'Short explainers and a glossary'],
   settings: ['Settings', 'Account, fees, and the lock'],
+  premium: ['Premium', 'Advanced charts and meme details'],
 };
 
 export function pageTitle(route: Route, meme?: MemeToken | null): [string, string] {
@@ -160,10 +162,7 @@ export function shellHtml(): string {
       <header class="topbar">
         <div><h1 id="page-title">Markets</h1><p class="top-sub" id="page-sub"></p></div>
         <div class="top-actions">
-          <div class="mode-switch" role="group" aria-label="Experience">
-            <button type="button" data-action="mode" data-mode="beginner">Beginner</button>
-            <button type="button" data-action="mode" data-mode="pro">Pro</button>
-          </div>
+          <button type="button" class="premium-btn" data-action="nav" data-route="premium">Pay for Premium</button>
           <div class="fx-pill num" data-live="fx">FX…</div>
           <div class="status-pill connecting" data-live="status"><i class="status-dot"></i><span>Connecting</span></div>
           <button type="button" class="icon-btn" data-action="lock" aria-label="Lock">${icons.lock}</button>
@@ -260,7 +259,7 @@ function riskForTicket(view: ViewModel): RiskView | null {
   const amount = Number(view.ticket.amount);
   const leverage = view.ticket.leverage;
   const ref = view.ticket.orderType === 'limit' && Number(view.ticket.limit) > 0 ? Number(view.ticket.limit) : quote.price;
-  const sizing = view.mode === 'beginner' ? 'margin' : view.ticket.sizing;
+  const sizing = hasPremium() ? view.ticket.sizing : 'margin';
   let margin = amount;
   if (sizing === 'notional') margin = leverage > 0 ? amount / leverage : 0;
   if (sizing === 'quantity') margin = (amount * ref * view.fx) / leverage;
@@ -291,7 +290,7 @@ export function riskHtml(risk: RiskView | null, view: ViewModel, kind: 'perp' | 
   const notional = formatMoney(risk.notionalAccount, view.settings.currency);
   const riskMoney = risk.riskAccount === null ? '—' : formatMoney(risk.riskAccount, view.settings.currency);
   const riskPct = risk.riskPct === null ? '—' : formatPct(risk.riskPct * 100);
-  if (view.mode === 'beginner') {
+  if (!hasPremium()) {
     return `<div class="risk ${tone}">
       <div class="kicker">Risk check</div>
       <p class="risk-note">You set aside <strong class="num">${money}</strong>, about <strong class="num">${formatPct(risk.marginPct * 100)}</strong> of the paper account. The position is worth about <strong class="num">${notional}</strong>.</p>
@@ -315,7 +314,7 @@ export function riskHtml(risk: RiskView | null, view: ViewModel, kind: 'perp' | 
 
 function ticketHtml(view: ViewModel): string {
   const quote = selectedQuote(view);
-  const beginner = view.mode === 'beginner';
+  const beginner = !hasPremium();
   const maxLev = Math.min(view.settings.maxLeverage, quote?.maxLeverage ?? view.settings.maxLeverage);
   const steps = config.leverageSteps.filter((step) => step <= maxLev);
   const risk = riskForTicket(view);
@@ -335,7 +334,7 @@ function ticketHtml(view: ViewModel): string {
       <div data-live="head-chg">${chg(quote?.changePct ?? null)}</div>
     </div>
     ${
-      view.mode === 'pro'
+      hasPremium()
         ? `<div class="mini-stats"><span>${term('mark-price', 'Mark')} <strong class="num" data-live="mark">${formatPx(quote?.mark)}</strong></span><span>${term('funding', 'Funding')} <strong class="num" data-live="funding">${quote?.funding === null || quote?.funding === undefined ? '—' : formatPct(quote.funding * 100, 4)}</strong></span><span class="help">Not charged</span></div>`
         : `<p class="help">Fills use the current price. ${term('spread', 'Spread')} is not published on this feed.</p>`
     }
@@ -428,14 +427,18 @@ export function workspaceHtml(view: ViewModel): string {
       </div>
       <div class="chart-tools">
         <div class="intervals">${config.intervals.map((item) => `<button type="button" class="${view.interval === item.id ? 'active' : ''}" data-action="interval" data-interval="${item.id}">${item.label}</button>`).join('')}</div>
-        <button type="button" class="chip ${view.settings.patternOverlay ? 'active' : ''}" data-action="pattern-toggle">Patterns</button>
+        ${
+          hasPremium()
+            ? `<button type="button" class="chip ${view.settings.patternOverlay ? 'active' : ''}" data-action="pattern-toggle">Patterns</button>`
+            : `<button type="button" class="chip" data-action="nav" data-route="premium">Patterns</button>`
+        }
         ${term('candlestick', 'Candles')}
         <button type="button" class="btn btn-primary only-mobile-trade" data-action="nav" data-route="trade">Trade ${esc(quote?.symbol ?? '')}</button>
       </div>
       <div id="chart-host" class="chart-host"></div>
       <div class="readout" id="readout"></div>
       ${
-        view.settings.patternOverlay
+        hasPremium() && view.settings.patternOverlay
           ? `<div class="pattern-list">${
               view.patterns.length
                 ? view.patterns
@@ -494,9 +497,46 @@ export function memesHtml(view: ViewModel): string {
   </section>`;
 }
 
+export function premiumHtml(): string {
+  const monthly = config.premium.monthlyCad.toFixed(2);
+  const yearly = String(config.premium.yearlyCad);
+  const checkout = PREMIUM_CHECKOUT_URL
+    ? `<a class="btn btn-primary btn-block" href="${esc(PREMIUM_CHECKOUT_URL)}" rel="noopener noreferrer">Continue to checkout</a>`
+    : `<button type="button" class="btn btn-primary btn-block" disabled>Payments coming soon</button>`;
+  return `<section class="stack" data-screen="premium">
+    <article class="card card-pad locked-panel">
+      <div class="kicker">Chartroom Premium</div>
+      <h2 style="font-size:28px;letter-spacing:-0.04em">Pay for Premium</h2>
+      <p>Paper trading stays free. No account is required for the beginner desk. Premium adds the tools below. Paying does not unlock them in this browser until a server confirms the subscription.</p>
+      <div class="price-row">
+        <div class="price-card"><span class="kicker">Monthly</span><strong class="num">C$${monthly}</strong><span class="help">per month</span></div>
+        <div class="price-card"><span class="kicker">Yearly</span><strong class="num">C$${yearly}</strong><span class="help">per year</span></div>
+      </div>
+      <ul class="unlock-list">
+        <li><strong>Advanced charts.</strong> Pattern labels on candles, including doji, hammer, engulfing, and morning and evening stars.</li>
+        <li><strong>Meme details.</strong> The token chart and the paper spot ticket behind each meme in the feed.</li>
+        <li><strong>Pro ticket.</strong> Mark price, funding, notional and quantity sizing, and the full risk breakdown.</li>
+      </ul>
+      ${checkout}
+      <p class="help">Beginner paper trading on the perp markets stays open. This screen is not a purchase and does not turn Pro on.</p>
+    </article>
+  </section>`;
+}
+
 export function memeDetailHtml(view: ViewModel): string {
   const token = view.meme;
   if (!token) return `<section class="empty"><h3>Token unavailable</h3><button class="btn" type="button" data-action="nav" data-route="memes">Back to memes</button></section>`;
+  if (!hasPremium()) {
+    return `<section class="stack" data-screen="meme">
+      <button type="button" class="text-btn" data-action="nav" data-route="memes">${icons.back} Memes</button>
+      <article class="card card-pad locked-panel" data-premium-lock="meme-detail">
+        <div class="kicker">Premium</div>
+        <h2 style="font-size:24px;letter-spacing:-0.03em">${esc(token.symbol)} details are locked</h2>
+        <p>${esc(token.name)} stays on the feed. The chart, liquidity detail, and paper spot ticket are part of Premium.</p>
+        <button type="button" class="btn btn-primary" data-action="nav" data-route="premium">Pay for Premium</button>
+      </article>
+    </section>`;
+  }
   const position = view.book.positions.find((item) => item.coin === token.address);
   const cap = token.capBasis === 'market cap' ? token.marketCapUsd : token.fdvUsd;
   const spend = Number(view.memeAmount);
@@ -669,7 +709,7 @@ export function glossaryListHtml(view: ViewModel): string {
   return shown
     .map(
       (termItem) =>
-        `<article class="term-card" id="term-${termItem.id}"><h3>${esc(termItem.term)}</h3><p>${esc(view.mode === 'beginner' && termItem.beginner ? termItem.beginner : termItem.body)}</p></article>`,
+        `<article class="term-card" id="term-${termItem.id}"><h3>${esc(termItem.term)}</h3><p>${esc(!hasPremium() && termItem.beginner ? termItem.beginner : termItem.body)}</p></article>`,
     )
     .join('');
 }
@@ -693,6 +733,8 @@ export function screenHtml(view: ViewModel): string {
       return learnHtml(view);
     case 'settings':
       return settingsHtml(view);
+    case 'premium':
+      return premiumHtml();
   }
 }
 
