@@ -275,7 +275,16 @@ h1, h2, h3, p { margin: 0; }
   font-size: 12px; font-weight: 700; color: var(--ink-soft);
 }
 .intervals button.active { background: white; color: var(--ink); box-shadow: var(--shadow); }
-.chart-host { height: 420px; margin: 8px 8px 0; }
+.chart-host { height: 420px; min-height: 320px; width: 100%; margin: 8px 8px 0; box-sizing: border-box; }
+.meme-chart-lock {
+  display: grid;
+  align-content: center;
+  gap: 12px;
+  width: 100%;
+  min-height: min(62dvh, 520px);
+  max-width: none;
+  box-sizing: border-box;
+}
 .readout { min-height: 18px; color: var(--muted); font-size: 12px; padding: 6px 16px 12px; }
 .pattern-list { display: flex; gap: 8px; overflow: auto; padding: 0 14px 14px; }
 .pattern-chip {
@@ -478,21 +487,36 @@ select.bare {
     gap: 12px;
     min-height: calc(100dvh - 132px);
   }
-  .watch { grid-column: 1; grid-row: 1; overflow: auto; }
-  .chart-card { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-height: 0; }
-  .chart-host { flex: 1; height: auto; min-height: 280px; }
-  .ticket { grid-column: 3; grid-row: 1 / span 2; overflow: auto; }
-  .blotter { grid-column: 1 / span 2; grid-row: 2; overflow: auto; }
+  .desk > .watch { grid-column: 1; grid-row: 1; overflow: auto; }
+  .desk > .chart-card { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-height: 0; }
+  .desk > .chart-card .chart-host { flex: 1; height: auto; min-height: 280px; }
+  .desk > .ticket { grid-column: 3; grid-row: 1 / span 2; overflow: auto; }
+  .desk > .blotter { grid-column: 1 / span 2; grid-row: 2; overflow: auto; }
   .desk.trade-focus { grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: 240px minmax(280px, 1fr); }
-  .desk.trade-focus .watch { display: none; }
-  .desk.trade-focus .chart-card { grid-column: 1; grid-row: 1; }
-  .desk.trade-focus .blotter { grid-column: 1; grid-row: 2; }
-  .desk.trade-focus .ticket { grid-column: 2; grid-row: 1 / span 2; }
-  .desk.trade-focus .chart-host { min-height: 150px; }
+  .desk.trade-focus > .watch { display: none; }
+  .desk.trade-focus > .chart-card { grid-column: 1; grid-row: 1; }
+  .desk.trade-focus > .blotter { grid-column: 1; grid-row: 2; }
+  .desk.trade-focus > .ticket { grid-column: 2; grid-row: 1 / span 2; }
+  .desk.trade-focus > .chart-card .chart-host { min-height: 150px; }
   .only-mobile-trade { display: none; }
   .lesson-grid { grid-template-columns: 1fr 1fr; }
   .setting-grid { grid-template-columns: 1fr 1fr; }
-  .meme-split { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; align-items: start; }
+  .meme-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 12px;
+    align-items: stretch;
+    width: 100%;
+  }
+  .meme-split > .chart-card { grid-column: 1; grid-row: 1; min-width: 0; width: 100%; }
+  .meme-split > .ticket { grid-column: 2; grid-row: 1; min-width: 0; }
+  .meme-split .chart-host,
+  .meme-chart-lock {
+    width: 100%;
+    height: 520px;
+    min-height: 480px;
+    flex: none;
+  }
   .sheet-dock { bottom: 20px; }
 }
 
@@ -504,7 +528,11 @@ select.bare {
   .banner { margin: 0 14px; }
   .quote .spark { width: 100%; height: 28px; }
   .quote > :nth-child(5):not(:has(.spark)) { display: none; }
-  .chart-host { height: min(62dvh, 520px); }
+  .chart-host,
+  .meme-chart-lock { height: min(62dvh, 520px); min-height: 360px; width: 100%; }
+  .meme-split { display: flex; flex-direction: column; width: 100%; gap: 12px; }
+  .meme-split > .chart-card,
+  .meme-split > .ticket { width: 100%; min-width: 0; }
   .route-chart .ticket, .route-chart .blotter, .route-chart .watch { display: none; }
   .route-trade .chart-card, .route-trade .watch { display: none; }
   .head-px { font-size: 26px; }

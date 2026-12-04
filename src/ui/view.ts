@@ -529,7 +529,7 @@ export function memeDetailHtml(view: ViewModel): string {
   if (!hasPremium()) {
     return `<section class="stack" data-screen="meme">
       <button type="button" class="text-btn" data-action="nav" data-route="memes">${icons.back} Memes</button>
-      <article class="card card-pad locked-panel" data-premium-lock="meme-detail">
+      <article class="card card-pad meme-chart-lock" data-premium-lock="meme-detail">
         <div class="kicker">Premium</div>
         <h2 style="font-size:24px;letter-spacing:-0.03em">${esc(token.symbol)} details are locked</h2>
         <p>${esc(token.name)} stays on the feed. The chart, liquidity detail, and paper spot ticket are part of Premium.</p>
