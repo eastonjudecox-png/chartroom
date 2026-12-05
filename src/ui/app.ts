@@ -1,3 +1,5 @@
+import { ownerUidFrom, readFirebaseConfig, shouldSkipPasscode } from '../auth/access';
+import { startAuthSession, type AuthSession } from '../auth/session';
 import { config, type IntervalId } from '../config';
 import { fetchFx, type FxQuote } from '../data/fx';
 import { MarketHub } from '../data/marketHub';
@@ -16,7 +18,9 @@ import { formatMoney, formatPct, formatPx, initials, signedClass } from './forma
 import {
   accountEquity,
   blotterHtml,
+  authLoadingHtml,
   lockHtml,
+  loginHtml,
   memeListHtml,
   modalHtml,
   pageTitle,
@@ -31,7 +35,7 @@ import {
   type ViewModel,
 } from './view';
 import { assessRisk } from '../engine/risk';
-import { hasPremium } from '../premium/entitlement';
+import { grantSessionPremium, hasPremium } from '../premium/entitlement';
 
 interface JournalDraft {
   title: string;
@@ -90,6 +94,13 @@ export class App {
   private sheet: JournalDraft | null = null;
   private modal = false;
   private lastFit = '';
+  private authGate: 'off' | 'loading' | 'login' | 'in' = 'off';
+  private authError = '';
+  private authSession: AuthSession | null = null;
+  private signedInLabel = '';
+  private signedInUid = '';
+  private ownerSession = false;
+  private seenUid = '';
   private lastActivity = Date.now();
   private hiddenAt = 0;
   private searchTimer = 0;
@@ -103,7 +114,7 @@ export class App {
     this.hub.subscribe(() => this.onQuotes());
     this.hub.start();
     this.readHash();
-    this.bootLock();
+    if (!this.beginAuth()) this.bootLock();
     window.addEventListener('hashchange', () => {
       this.readHash();
       this.renderScreen();
@@ -119,7 +130,82 @@ export class App {
     this.render();
   }
 
+  private gated(): boolean {
+    return this.authGate === 'loading' || this.authGate === 'login';
+  }
+
+  private beginAuth(): boolean {
+    const env = import.meta.env;
+    const firebaseConfig = readFirebaseConfig(env);
+    if (!firebaseConfig) {
+      console.warn(
+        'Chartroom: Firebase config is missing (VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_APP_ID). Sign-in gate is off.',
+      );
+      this.authGate = 'off';
+      return false;
+    }
+    const ownerUid = ownerUidFrom(env);
+    this.authGate = 'loading';
+    void startAuthSession(firebaseConfig, ownerUid, (user, premium) => {
+      grantSessionPremium(premium);
+      if (!user) {
+        this.ownerSession = false;
+        this.seenUid = '';
+        this.signedInLabel = '';
+        this.signedInUid = '';
+        this.authGate = 'login';
+        this.shell = false;
+        this.render();
+        return;
+      }
+      const firstSight = user.uid !== this.seenUid;
+      this.seenUid = user.uid;
+      this.signedInUid = user.uid;
+      this.signedInLabel = user.email || user.displayName || 'Signed in';
+      this.ownerSession = shouldSkipPasscode(user.uid, ownerUid);
+      this.authGate = 'in';
+      if (firstSight) {
+        if (this.ownerSession) {
+          this.locked = false;
+          this.setup = false;
+        } else this.bootLock();
+        this.shell = false;
+      }
+      this.render();
+    }).then(
+      (session) => {
+        this.authSession = session;
+      },
+      (error) => {
+        console.warn('Chartroom: Firebase failed to start. Sign-in gate is off.', error);
+        grantSessionPremium(false);
+        this.authGate = 'off';
+        this.authSession = null;
+        this.bootLock();
+        this.render();
+      },
+    );
+    return true;
+  }
+
+  private async signIn(provider: 'google' | 'github'): Promise<void> {
+    if (!this.authSession) return;
+    this.authError = '';
+    try {
+      if (provider === 'google') await this.authSession.signInGoogle();
+      else await this.authSession.signInGitHub();
+    } catch {
+      this.authError = provider === 'google' ? 'Google sign-in did not finish. Try again.' : 'GitHub sign-in did not finish. Try again.';
+      if (this.authGate === 'login') this.render();
+    }
+  }
+
   private bootLock(): void {
+    if (this.ownerSession) {
+      this.locked = false;
+      this.setup = false;
+      return;
+    }
     const settings = this.store.snapshot.settings;
     if (settings.lockEnabled && !settings.passcode) {
       this.setup = true;
@@ -175,6 +261,7 @@ export class App {
   }
 
   private lock(): void {
+    if (this.ownerSession || this.gated()) return;
     if (!this.settings().passcode) return;
     this.capture();
     this.locked = true;
@@ -226,10 +313,24 @@ export class App {
       orderError: this.orderError,
       patterns,
       equityValue: accountEquity(book, this.prices, this.fxRate()),
+      authOn: this.authGate === 'in',
+      signedInLabel: this.signedInLabel,
+      signedInUid: this.signedInUid,
     };
   }
 
   private render(): void {
+    if (this.authGate === 'loading') {
+      this.root.innerHTML = authLoadingHtml();
+      this.shell = false;
+      return;
+    }
+    if (this.authGate === 'login') {
+      this.root.innerHTML = loginHtml(this.authError);
+      this.shell = false;
+      this.bindOnce();
+      return;
+    }
     if (this.locked) {
       this.root.innerHTML = lockHtml({
         setup: this.setup,
@@ -251,6 +352,7 @@ export class App {
   }
 
   private paintChrome(): void {
+    if (this.gated()) return;
     const view = this.model();
     const [title, sub] = pageTitle(this.route, view.meme);
     const titleEl = document.getElementById('page-title');
@@ -272,7 +374,7 @@ export class App {
   }
 
   private renderScreen(): void {
-    if (this.locked) return;
+    if (this.locked || this.gated()) return;
     this.capture();
     const screen = document.getElementById('screen');
     if (!screen) return;
@@ -348,6 +450,19 @@ export class App {
 
   private async onAction(button: HTMLElement, event: Event): Promise<void> {
     const action = button.dataset.action;
+    if (action === 'sign-in-google' || action === 'sign-in-github') {
+      await this.signIn(action === 'sign-in-google' ? 'google' : 'github');
+      return;
+    }
+    if (action === 'sign-out') {
+      this.authError = '';
+      try {
+        await this.authSession?.signOut();
+      } catch {
+        this.toast('Could not sign out');
+      }
+      return;
+    }
     if (action === 'pass-digit') this.pushDigit(button.dataset.digit ?? '');
     else if (action === 'pass-del') this.pass = this.pass.slice(0, -1);
     else if (action === 'pass-clear') this.pass = '';
@@ -977,7 +1092,7 @@ export class App {
   }
 
   private onStore(): void {
-    if (this.locked) return;
+    if (this.locked || this.gated()) return;
     this.patchAccount();
     if (this.route === 'history' || this.route === 'journal' || this.route === 'settings' || this.route === 'markets') this.renderScreen();
     else {

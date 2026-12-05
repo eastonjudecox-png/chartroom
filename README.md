@@ -12,7 +12,7 @@ Chartroom is a static, client-side paper trading and trading-education app. It i
 - Positions with unrealized P&L, full and partial close, and a history of fills and closed trades. CSV export includes journal notes.
 - Memes: a high-risk Solana token feed with new and trending tabs, search, a candle chart, and spot buys/sells on the same paper balance. No leverage on memes. No buy links.
 - Learn: short explainers plus a searchable glossary. Trading terms on the ticket open a tap tooltip.
-- Beginner paper trading stays free, with no account. Premium (advanced charts, meme details, and the pro ticket) is a Pay for Premium screen. The entitlement check is a stub until server-side payment verification exists.
+- Beginner paper trading stays free. When Firebase config is present, a Google sign-in gate sits in front of the desk and the session persists in this browser. The owner uid gets Premium. Everyone else sees Pay for Premium. If the Firebase config is missing, the gate stays off.
 - Risk check on the ticket: margin as a share of the paper account, notional, liquidation distance, and money at risk if the stop fills, including estimated fees. Warns above a configurable share of the account (default 2%) and when no stop is set.
 - Trade journal sheet after an open and after a close. Skip is allowed. Notes are editable in History and Journal.
 - Paper account in a chosen currency (default 10,000 CAD) with a live USD conversion rate on screen.
@@ -70,6 +70,33 @@ Brand colors are copied onto CSS variables at startup. To rebrand:
 
 Default paper costs: taker 0.045%, maker 0.015%, meme fee 0.10%, meme slippage 1%.
 
+## Sign-in
+
+Firebase Auth is optional. If `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, or `VITE_FIREBASE_APP_ID` is missing, the app logs a warning and opens with no sign-in gate.
+
+When those four values are set:
+
+- The desk stays behind a loading state until `onAuthStateChanged` reports a user. There is no flash of the app before that.
+- Google is the primary button. GitHub is a second button on the same Firebase project.
+- The session uses `browserLocalPersistence` (IndexedDB). It survives reloads and browser restarts. Sign-out, or clearing site data for this origin, removes it. It is not `sessionStorage`.
+- Settings shows the signed-in email and Firebase uid, and a Sign out button.
+- Premium is granted when the uid equals `VITE_OWNER_UID`, or when `entitlements/{uid}` has `premium: true`. Other signed-in people still see Pay for Premium.
+- The convenience passcode is skipped only for the owner uid. Other people still get the device lock.
+- The client can still be modified to show Pro controls. `firestore.rules` is what stops someone from writing their own entitlement. Deploy those rules and create the owner document from the Firebase console (rules deny client writes).
+
+### Firebase setup
+
+1. Create a Firebase project.
+2. Authentication → Sign-in method → enable Google.
+3. Authentication → Settings → Authorized domains → add `eastonjudecox-png.github.io` (and `localhost` for local dev).
+4. Project settings → Your apps → add a Web app. Copy `apiKey`, `authDomain`, `projectId`, and `appId`.
+5. Add those four as repository variables: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`. The Pages workflow reads them at build time. Until they are set, the live site stays ungated.
+6. Sign in once, open Settings, and copy the Firebase uid shown there (it is also printed in the browser console).
+7. Add repository variable `VITE_OWNER_UID` with that uid, then rebuild. That uid gets Premium and skips the device passcode.
+8. Create a Firestore database and deploy `firestore.rules` (`entitlements/{uid}` is readable by that user and not writable from the client). In the console, create `entitlements/{that uid}` with field `premium` = `true`. Console writes bypass the client rules.
+9. Optional GitHub button: enable the GitHub provider in Firebase, create a GitHub OAuth App, and set the callback URL to `https://PROJECT_ID.firebaseapp.com/__/auth/handler`. Skip this if you only want Google.
+10. Re-run the Pages workflow so the new variables are baked into the client. The live site stays ungated until that deploy.
+
 ## Passcode
 
 The lock is a convenience so a shared screen is not left open on the paper desk. The app stores a random salt and a PBKDF2-SHA-256 hash (120,000 iterations), not the digits. Anyone who can open developer tools can clear site data and remove the lock. Do not reuse a banking PIN.
@@ -101,7 +128,7 @@ https://eastonjudecox-png.github.io/chartroom/
 
 The current build is intentionally local:
 
-- No accounts, so there is nothing to bill.
+- Sign-in, when configured, identifies a person. It does not bill them. Premium for the owner uid is an allowlist, not a payment check.
 - No server, so there is nothing to sync.
 - The paper book, journal, and settings are one versioned JSON document.
 

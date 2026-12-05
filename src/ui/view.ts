@@ -68,6 +68,9 @@ export interface ViewModel {
   memeTake: string;
   orderError: string;
   patterns: PatternHit[];
+  authOn?: boolean;
+  signedInLabel?: string;
+  signedInUid?: string;
   equityValue: number;
 }
 
@@ -133,6 +136,32 @@ export function lockHtml(opts: {
         .join('')}
     </div>
     <p class="lock-note">${esc(config.disclaimer)} ${esc(config.passcodeNote)}</p>
+  </section>`;
+}
+
+export function authLoadingHtml(): string {
+  return `<section class="lock" data-screen="auth-loading">
+    <div class="lock-card">
+      ${markSvg('#141B2D', '#141B2D', '#16A34A', 72)}
+      <h1>Chartroom</h1>
+      <p class="help">Checking your session…</p>
+    </div>
+  </section>`;
+}
+
+export function loginHtml(error = ''): string {
+  return `<section class="lock" data-screen="login">
+    <div class="lock-card">
+      ${markSvg('#141B2D', '#141B2D', '#16A34A', 72)}
+      <h1>Sign in</h1>
+      <p class="help">Sign in to open the paper desk. Google is the primary sign-in. Your session stays in this browser until you sign out or clear site data.</p>
+      <div class="login-actions">
+        <button type="button" class="btn btn-primary" data-action="sign-in-google">Continue with Google</button>
+        <button type="button" class="btn" data-action="sign-in-github">Continue with GitHub</button>
+      </div>
+      <p class="order-error" ${error ? '' : 'hidden'}>${esc(error)}</p>
+    </div>
+    <p class="lock-note">${esc(config.disclaimer)} Paper only. Signing in does not connect a wallet or place a real order.</p>
   </section>`;
 }
 
@@ -693,6 +722,18 @@ export function settingsHtml(view: ViewModel): string {
         <label class="field">New passcode<input id="set-next" class="bare" style="padding:0 12px" inputmode="numeric" /></label>
         <div class="setting-actions"><button type="button" class="btn" data-action="change-passcode">Change passcode</button><button type="button" class="btn" data-action="disable-passcode">Disable lock</button></div>` : `<button type="button" class="btn btn-primary" data-action="enable-passcode">Set a passcode</button>`}
     </div>
+    ${
+      view.authOn
+        ? `<div class="card card-pad stack">
+      <div class="kicker">Sign-in</div>
+      <h2 style="font-size:18px">${view.signedInLabel ? 'Signed in' : 'Not signed in'}</h2>
+      ${view.signedInLabel ? `<p class="help">${esc(view.signedInLabel)}</p>` : ''}
+      ${view.signedInUid ? `<p class="help">Firebase uid</p><p class="num" style="word-break:break-all">${esc(view.signedInUid)}</p>` : ''}
+      <p class="help">The session is stored in this browser until you sign out or clear site data.</p>
+      <button type="button" class="btn" data-action="sign-out">Sign out</button>
+    </div>`
+        : ''
+    }
     <div class="card card-pad stack">
       <div class="kicker">Reset</div>
       <h2 style="font-size:18px">Start the paper account over</h2>
