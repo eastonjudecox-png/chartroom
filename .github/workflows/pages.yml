@@ -28,6 +28,13 @@ jobs:
       - run: npm run build
         env:
           GITHUB_PAGES: 'true'
+          # Public client config. Empty repository variables leave the live site ungated.
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_OWNER_UID: ${{ vars.VITE_OWNER_UID }}
+          VITE_PREMIUM_CHECKOUT_URL: ${{ vars.VITE_PREMIUM_CHECKOUT_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
