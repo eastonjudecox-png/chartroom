@@ -1,9 +1,58 @@
-All rights reserved.
+Chartroom Proprietary License
+Version 1.0, December 2026
 
-Copyright (c) 2026 Chartroom
+Copyright (c) 2026 Easton Cox. All rights reserved.
 
-This software and the Chartroom name, logo, and associated assets are owned by their copyright holder. No permission is granted to copy, modify, merge, publish, distribute, sublicense, or sell the work, except where a separate written license says otherwise.
+1. Ownership
 
-The copyright holder may replace this notice with a different license at any time.
+Chartroom, including its source code, object code, designs, user interface, text, graphics, the Chartroom name and logo, and all related materials (together, the "Software"), is owned by Easton Cox (the "Owner") and is protected by the Copyright Act (Canada), international copyright treaties, and other intellectual property laws. The Software is licensed, not sold. Every right not expressly granted in this license is reserved by the Owner.
 
-Third-party components keep their own licenses. See THIRD_PARTY_NOTICES.md.
+2. Public source is not a licence
+
+The source code may be visible in a public repository. Being able to see it does not give anyone permission to use it. Apart from the limited viewing and forking that GitHub's Terms of Service require for public repositories, which happens only within GitHub, no right to copy, use, modify, or distribute the source code is granted.
+
+3. What users may do
+
+Subject to this license and any Chartroom terms of service, the Owner grants each person a personal, non-exclusive, non-transferable, revocable right to access and use the hosted Chartroom web application, as made available by the Owner, for their own personal, non-commercial use.
+
+4. What is not allowed
+
+Without the Owner's prior written permission, no one may:
+  (a) copy, reproduce, modify, translate, adapt, or create derivative works of the Software, in whole or in part;
+  (b) distribute, publish, sell, rent, lease, sublicense, or otherwise make the Software available to anyone else;
+  (c) host, deploy, or operate the Software or any substantially similar service, including any competing product built from the Software;
+  (d) remove, bypass, disable, or interfere with Pay for Premium, payment, entitlement, sign-in, or any other access control or feature lock, or use paid features without paying for them;
+  (e) reverse engineer, decompile, or disassemble any part of the Software that is not provided in source form, except where applicable law expressly permits this despite this limitation;
+  (f) scrape, crawl, or use automated means to extract data or content from the Software, or use the Software or its source code to train machine learning or AI models;
+  (g) use the Chartroom name, logo, or branding, or anything confusingly similar to them;
+  (h) remove or alter any copyright, trademark, or proprietary notice.
+
+5. Contributions
+
+Unless agreed otherwise in writing, anything submitted to the Owner for inclusion in the Software, such as code, issues, or suggestions, may be used by the Owner freely and without obligation, and the contributor grants the Owner a perpetual, worldwide, irrevocable, royalty-free license to use, modify, and distribute it as part of the Software.
+
+6. Third-party components
+
+Third-party components keep their own licenses, listed in THIRD_PARTY_NOTICES.md. This license does not change those licenses.
+
+7. Paper trading only; not financial advice
+
+Chartroom is a paper-trading and educational tool. It uses simulated funds, does not execute real trades, and does not provide financial, investment, tax, or legal advice. Market data may be delayed, incomplete, or wrong. Any trading decision made in the real world is the user's own responsibility.
+
+8. No warranty
+
+THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, AND NON-INFRINGEMENT.
+
+9. Limitation of liability
+
+TO THE FULLEST EXTENT PERMITTED BY LAW, THE OWNER IS NOT LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR FOR ANY LOSS OF PROFITS, FUNDS, DATA, OR TRADING LOSSES, ARISING FROM OR RELATED TO THE SOFTWARE OR THIS LICENSE. THE OWNER'S TOTAL LIABILITY IS LIMITED TO THE AMOUNT THE USER PAID FOR CHARTROOM IN THE TWELVE MONTHS BEFORE THE CLAIM.
+
+10. Termination
+
+This license ends automatically, without notice, if its terms are broken. The Owner may suspend or end anyone's access at any time. When the license ends, all use must stop and any copies must be destroyed. Sections 1, 2, 4, and 5 through 11 survive termination.
+
+11. General
+
+This license is governed by the laws of the Province of Ontario and the federal laws of Canada that apply there, and the courts of Ontario have exclusive jurisdiction. If any part of this license is unenforceable, the rest remains in effect. The Owner may update this license; the version in the repository's main branch at the time of use applies. A failure to enforce any term is not a waiver.
+
+Permissions beyond this license: contact the Owner through https://github.com/eastonjudecox-png.
