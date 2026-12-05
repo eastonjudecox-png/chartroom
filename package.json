@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@fontsource/inter": "5.2.5",
+    "firebase": "^11.10.0",
     "lightweight-charts": "4.2.1"
   },
   "devDependencies": {
