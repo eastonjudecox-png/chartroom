@@ -1,5 +1,5 @@
-import { ownerUidFrom, readFirebaseConfig } from '../auth/access';
-import { startAuthSession, type AuthSession } from '../auth/session';
+import { isOwner, needsEmailVerification, ownerEmailFrom } from '../auth/access';
+import { authErrorMessage, startAuthSession, type AuthSession, type SessionUser } from '../auth/session';
 import { config, type IntervalId } from '../config';
 import { fetchFx, type FxQuote } from '../data/fx';
 import { MarketHub } from '../data/marketHub';
@@ -22,6 +22,7 @@ import {
   blotterHtml,
   authLoadingHtml,
   loginHtml,
+  verifyEmailHtml,
   memeListHtml,
   modalHtml,
   pageTitle,
@@ -102,9 +103,14 @@ export class App {
   private tradeChartHeight = readTradeChartHeight(typeof localStorage === 'undefined' ? null : localStorage);
   private chartDrag: { y: number; height: number; pointer: number } | null = null;
   private lastFit = '';
-  private authGate: 'off' | 'loading' | 'login' | 'in' = 'off';
+  private authGate: 'off' | 'loading' | 'login' | 'verify' | 'in' = 'loading';
+  private authMode: 'sign-in' | 'sign-up' = 'sign-in';
+  private authEmail = '';
   private authError = '';
+  private authNotice = '';
   private authSession: AuthSession | null = null;
+  private sessionUser: SessionUser | null = null;
+  private owner = false;
   private signedInLabel = '';
   private signedInUid = '';
   private seenUid = '';
@@ -138,23 +144,16 @@ export class App {
   }
 
   private gated(): boolean {
-    return this.authGate === 'loading' || this.authGate === 'login';
+    return this.authGate === 'loading' || this.authGate === 'login' || this.authGate === 'verify';
   }
 
-  private beginAuth(): boolean {
-    const env = import.meta.env;
-    const firebaseConfig = readFirebaseConfig(env);
-    if (!firebaseConfig) {
-      console.warn(
-        'Chartroom: Firebase config is missing (VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_APP_ID). Sign-in gate is off.',
-      );
-      this.authGate = 'off';
-      return false;
-    }
-    const ownerUid = ownerUidFrom(env);
+  private beginAuth(): void {
+    const ownerEmail = ownerEmailFrom(import.meta.env);
     this.authGate = 'loading';
-    void startAuthSession(firebaseConfig, ownerUid, (user, premium) => {
+    void startAuthSession(ownerEmail, (user, premium) => {
       grantSessionPremium(premium);
+      this.sessionUser = user;
+      this.owner = isOwner(user, ownerEmail);
       if (!user) {
         this.seenUid = '';
         this.signedInLabel = '';
@@ -164,10 +163,17 @@ export class App {
         this.render();
         return;
       }
-      const firstSight = user.uid !== this.seenUid;
-      this.seenUid = user.uid;
       this.signedInUid = user.uid;
       this.signedInLabel = user.email || user.displayName || 'Signed in';
+      this.authEmail = user.email ?? this.authEmail;
+      if (needsEmailVerification(user)) {
+        this.authGate = 'verify';
+        this.shell = false;
+        this.render();
+        return;
+      }
+      const firstSight = user.uid !== this.seenUid;
+      this.seenUid = user.uid;
       this.authGate = 'in';
       if (firstSight) this.shell = false;
       this.render();
@@ -176,26 +182,70 @@ export class App {
         this.authSession = session;
       },
       (error) => {
-        console.warn('Chartroom: Firebase failed to start. Sign-in gate is off.', error);
+        console.warn('Chartroom: Firebase failed to start.', error);
         grantSessionPremium(false);
-        this.authGate = 'off';
-        this.authSession = null;
+        this.authGate = 'login';
+        this.authError = 'Sign-in could not start. Refresh and try again.';
+        this.shell = false;
         this.render();
       },
     );
-    return true;
   }
 
-  private async signIn(provider: 'google' | 'github'): Promise<void> {
+  private readAuthEmail(): void {
+    const email = (document.getElementById('auth-email') as HTMLInputElement | null)?.value;
+    if (email !== undefined) this.authEmail = email.trim();
+  }
+
+  private async submitAuth(): Promise<void> {
+    if (!this.authSession) return;
+    this.readAuthEmail();
+    const password = (document.getElementById('auth-password') as HTMLInputElement | null)?.value ?? '';
+    this.authError = '';
+    this.authNotice = '';
+    if (!this.authEmail || password.length < 6) {
+      this.authError = password.length < 6 ? 'Use at least 6 characters.' : 'Enter your email and password.';
+      this.render();
+      return;
+    }
+    try {
+      if (this.authMode === 'sign-up') await this.authSession.signUp(this.authEmail, password);
+      else await this.authSession.signInEmail(this.authEmail, password);
+    } catch (error) {
+      this.authError = authErrorMessage(error);
+      this.render();
+    }
+  }
+
+  private async signInGoogle(): Promise<void> {
     if (!this.authSession) return;
     this.authError = '';
+    this.authNotice = '';
     try {
-      if (provider === 'google') await this.authSession.signInGoogle();
-      else await this.authSession.signInGitHub();
-    } catch {
-      this.authError = provider === 'google' ? 'Google sign-in did not finish. Try again.' : 'GitHub sign-in did not finish. Try again.';
+      await this.authSession.signInGoogle();
+    } catch (error) {
+      this.authError = authErrorMessage(error);
       if (this.authGate === 'login') this.render();
     }
+  }
+
+  private async resetPassword(): Promise<void> {
+    if (!this.authSession) return;
+    this.readAuthEmail();
+    this.authError = '';
+    this.authNotice = '';
+    if (!this.authEmail) {
+      this.authError = 'Enter your email first.';
+      this.render();
+      return;
+    }
+    try {
+      await this.authSession.resetPassword(this.authEmail);
+      this.authNotice = 'Password reset email sent.';
+    } catch (error) {
+      this.authError = authErrorMessage(error);
+    }
+    this.render();
   }
 
   private onPointerDown(event: PointerEvent): void {
@@ -303,13 +353,19 @@ export class App {
       return;
     }
     if (this.authGate === 'login') {
-      this.root.innerHTML = loginHtml(this.authError);
+      this.root.innerHTML = loginHtml(this.authMode, this.authEmail, this.authError, this.authNotice);
+      this.shell = false;
+      this.bindOnce();
+      return;
+    }
+    if (this.authGate === 'verify') {
+      this.root.innerHTML = verifyEmailHtml(this.authEmail, this.authError, this.authNotice);
       this.shell = false;
       this.bindOnce();
       return;
     }
     if (!this.shell) {
-      this.root.innerHTML = shellHtml();
+      this.root.innerHTML = shellHtml(this.owner);
       this.shell = true;
       this.bindOnce();
     }
@@ -395,6 +451,12 @@ export class App {
       if (!button || !this.root.contains(button)) return;
       void this.onAction(button, event);
     };
+    this.root.onsubmit = (event) => {
+      const form = event.target as HTMLFormElement | null;
+      if (!form || form.dataset.form !== 'auth') return;
+      event.preventDefault();
+      void this.submitAuth();
+    };
     this.root.oninput = (event) => {
       const target = event.target as HTMLElement;
       if (target.id === 'market-search') {
@@ -427,16 +489,52 @@ export class App {
 
   private async onAction(button: HTMLElement, event: Event): Promise<void> {
     const action = button.dataset.action;
-    if (action === 'sign-in-google' || action === 'sign-in-github') {
-      await this.signIn(action === 'sign-in-google' ? 'google' : 'github');
+    if (action === 'sign-in-google') {
+      await this.signInGoogle();
+      return;
+    }
+    if (action === 'auth-mode') {
+      this.readAuthEmail();
+      this.authMode = button.dataset.mode === 'sign-up' ? 'sign-up' : 'sign-in';
+      this.authError = '';
+      this.authNotice = '';
+      this.render();
+      return;
+    }
+    if (action === 'auth-reset') {
+      await this.resetPassword();
+      return;
+    }
+    if (action === 'auth-resend') {
+      this.authError = '';
+      this.authNotice = '';
+      try {
+        await this.authSession?.resendVerification();
+        this.authNotice = 'Verification email sent.';
+      } catch (error) {
+        this.authError = authErrorMessage(error);
+      }
+      this.render();
+      return;
+    }
+    if (action === 'auth-recheck') {
+      this.authError = '';
+      try {
+        await this.authSession?.reloadUser();
+      } catch (error) {
+        this.authError = authErrorMessage(error);
+        this.render();
+      }
       return;
     }
     if (action === 'sign-out') {
       this.authError = '';
+      this.authNotice = '';
       try {
         await this.authSession?.signOut();
-      } catch {
-        this.toast('Could not sign out');
+      } catch (error) {
+        this.authError = authErrorMessage(error);
+        this.render();
       }
       return;
     }
