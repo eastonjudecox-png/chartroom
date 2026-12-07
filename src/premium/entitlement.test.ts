@@ -106,6 +106,7 @@ describe('premium gating', () => {
 
   it('hides meme detail and shows a locked premium state', () => {
     const html = memeDetailHtml(view({ route: 'meme' }));
+    expect(html).toContain('meme-chart-lock');
     expect(html).toContain('data-premium-lock="meme-detail"');
     expect(html).toContain('Pay for Premium');
     expect(html).not.toContain('data-action="meme-buy"');

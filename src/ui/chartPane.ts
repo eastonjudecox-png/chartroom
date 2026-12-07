@@ -34,6 +34,8 @@ export class ChartPane {
     host.replaceChildren();
     this.chart = createChart(host, {
       autoSize: true,
+      width: Math.max(host.clientWidth, 300),
+      height: Math.max(host.clientHeight, 320),
       layout: {
         background: { type: ColorType.Solid, color: '#FFFcf8' },
         textColor: '#6E788A',
@@ -52,6 +54,12 @@ export class ChartPane {
       rightPriceScale: { borderColor: '#E6E1D6' },
       timeScale: { borderColor: '#E6E1D6', timeVisible: true, secondsVisible: false },
       handleScroll: { vertTouchDrag: false },
+    });
+    requestAnimationFrame(() => {
+      if (!this.chart || !this.host) return;
+      const width = this.host.clientWidth;
+      const height = this.host.clientHeight;
+      if (width > 0 && height > 0) this.chart.resize(width, height);
     });
   }
 
