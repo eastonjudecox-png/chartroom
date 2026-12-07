@@ -425,6 +425,13 @@ select.bare {
 .key.ghost { box-shadow: none; background: transparent; font-size: 14px; }
 .lock-note { max-width: 420px; text-align: center; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .login-actions { width: min(320px, 100%); display: grid; gap: 10px; margin-top: 8px; }
+.auth-form { width: min(320px, 100%); display: grid; gap: 10px; text-align: left; }
+.auth-form input { min-height: 44px; }
+.auth-switch { display: flex; justify-content: center; gap: 8px; }
+.owner-badge {
+  display: inline-flex; align-items: center; border-radius: 999px; padding: 4px 8px;
+  background: #16A34A; color: white; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+}
 
 .sheet-dock {
   position: fixed; z-index: 40; width: min(440px, calc(100vw - 24px));

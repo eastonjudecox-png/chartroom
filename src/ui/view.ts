@@ -117,23 +117,51 @@ export function authLoadingHtml(): string {
   </section>`;
 }
 
-export function loginHtml(error = ''): string {
+export function loginHtml(mode: 'sign-in' | 'sign-up', email = '', error = '', notice = ''): string {
+  const signingUp = mode === 'sign-up';
   return `<section class="lock" data-screen="login">
     <div class="lock-card">
       ${markSvg('#141B2D', '#141B2D', '#16A34A', 72)}
-      <h1>Sign in</h1>
-      <p class="help">Sign in to open the paper desk. Google is the primary sign-in. Your session stays in this browser until you sign out or clear site data.</p>
+      <h1>${signingUp ? 'Create account' : 'Sign in'}</h1>
+      <p class="help">${signingUp ? 'Use your email. We will send a verification link before the desk opens.' : 'Sign in to open the paper desk. Your session stays in this browser until you sign out.'}</p>
+      <form class="auth-form" data-form="auth">
+        <label class="field">Email<input id="auth-email" class="bare" style="padding:0 12px" type="email" autocomplete="email" value="${esc(email)}" required /></label>
+        <label class="field">Password<input id="auth-password" class="bare" style="padding:0 12px" type="password" autocomplete="${signingUp ? 'new-password' : 'current-password'}" minlength="6" required /></label>
+        <button type="submit" class="btn btn-primary">${signingUp ? 'Create account' : 'Sign in'}</button>
+        ${signingUp ? '' : '<button type="button" class="btn" data-action="auth-reset">Email me a password reset</button>'}
+      </form>
       <div class="login-actions">
-        <button type="button" class="btn btn-primary" data-action="sign-in-google">Continue with Google</button>
-        <button type="button" class="btn" data-action="sign-in-github">Continue with GitHub</button>
+        <button type="button" class="btn" data-action="sign-in-google">Continue with Google</button>
+        <div class="auth-switch">
+          <button type="button" class="text-btn" data-action="auth-mode" data-mode="${signingUp ? 'sign-in' : 'sign-up'}">${signingUp ? 'Already have an account? Sign in' : 'Need an account? Sign up'}</button>
+        </div>
       </div>
+      <p class="help" ${notice ? '' : 'hidden'}>${esc(notice)}</p>
       <p class="order-error" ${error ? '' : 'hidden'}>${esc(error)}</p>
     </div>
     <p class="lock-note">${esc(config.disclaimer)} Paper only. Signing in does not connect a wallet or place a real order.</p>
   </section>`;
 }
 
-export function shellHtml(): string {
+export function verifyEmailHtml(email: string, error = '', notice = ''): string {
+  return `<section class="lock" data-screen="verify-email">
+    <div class="lock-card">
+      ${markSvg('#141B2D', '#141B2D', '#16A34A', 72)}
+      <h1>Verify your email</h1>
+      <p class="help">We sent a link to ${esc(email || 'your inbox')}. The paper desk stays closed until that address is verified.</p>
+      <div class="login-actions">
+        <button type="button" class="btn btn-primary" data-action="auth-recheck">I've verified</button>
+        <button type="button" class="btn" data-action="auth-resend">Resend email</button>
+        <button type="button" class="btn" data-action="sign-out">Sign out</button>
+      </div>
+      <p class="help" ${notice ? '' : 'hidden'}>${esc(notice)}</p>
+      <p class="order-error" ${error ? '' : 'hidden'}>${esc(error)}</p>
+    </div>
+    <p class="lock-note">${esc(config.disclaimer)}</p>
+  </section>`;
+}
+
+export function shellHtml(owner = false): string {
   const nav: [Route, string, string][] = [
     ['markets', 'Markets', icons.markets],
     ['chart', 'Chart', icons.chart],
@@ -158,7 +186,9 @@ export function shellHtml(): string {
       <header class="topbar">
         <div><h1 id="page-title">Markets</h1><p class="top-sub" id="page-sub"></p></div>
         <div class="top-actions">
+          ${owner ? '<span class="owner-badge">Owner</span>' : ''}
           <button type="button" class="premium-btn" data-action="nav" data-route="premium">Pay for Premium</button>
+          <button type="button" class="btn" data-action="sign-out">Sign out</button>
           <div class="fx-pill num" data-live="fx">FX…</div>
           <div class="status-pill connecting" data-live="status"><i class="status-dot"></i><span>Connecting</span></div>
         </div>

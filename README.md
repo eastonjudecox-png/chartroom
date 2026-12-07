@@ -12,7 +12,7 @@ Chartroom is a static, client-side paper trading and trading-education app. It i
 - Positions with unrealized P&L, full and partial close, and a history of fills and closed trades. CSV export includes journal notes.
 - Memes: a high-risk Solana token feed with new and trending tabs, search, a candle chart, and spot buys/sells on the same paper balance. No leverage on memes. No buy links.
 - Learn: short explainers plus a searchable glossary. Trading terms on the ticket open a tap tooltip.
-- Beginner paper trading stays free. When Firebase config is present, a Google sign-in gate sits in front of the desk and the session persists in this browser. The owner uid gets Premium. Everyone else sees Pay for Premium. If the Firebase config is missing, the gate stays off.
+- Beginner paper trading stays free after sign-in. Email/password accounts must verify their email. Google sign-in counts as verified. The verified owner email gets Premium. Everyone else sees Pay for Premium unless their Firestore entitlement says otherwise.
 - Risk check on the ticket: margin as a share of the paper account, notional, liquidation distance, and money at risk if the stop fills, including estimated fees. Warns above a configurable share of the account (default 2%) and when no stop is set.
 - Trade journal sheet after an open and after a close. Skip is allowed. Notes are editable in History and Journal.
 - Paper account in a chosen currency (default 10,000 CAD) with a live USD conversion rate on screen.
@@ -36,7 +36,7 @@ src/ui            Shell, screens, chart, formatting
 
 The simulation does not talk to the network. `src/engine` is covered by unit tests (`npm test`). A future subscription product can plug in at the edges without rewriting the matcher:
 
-- **Auth:** Firebase sign-in, when configured, is the gate. A missing Firebase config leaves the desk open.
+- **Auth:** Firebase email/password and Google. The desk stays closed until a verified session exists.
 - **Billing:** `hasPremium()` in `src/premium/entitlement.ts` is the only entitlement check. It returns false until a server verifies payment. The checkout link is `VITE_PREMIUM_CHECKOUT_URL` (`PREMIUM_CHECKOUT_URL`). Do not treat a local flag as paid.
 - **Sync:** `AccountStore` already speaks to a small `KeyValueStorage`. A signed-in sync adapter can replace `localStorage` and run `migrate()` on payloads from the server. The schema version is the hook.
 
@@ -71,29 +71,11 @@ Default paper costs: taker 0.045%, maker 0.015%, meme fee 0.10%, meme slippage 1
 
 ## Sign-in
 
-Firebase Auth is optional. If `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, or `VITE_FIREBASE_APP_ID` is missing, the app logs a warning and opens with no sign-in gate.
+The desk stays behind Firebase Auth. Email/password sign-up sends a verification link and keeps the desk closed until that address is verified. Google sign-in counts as verified. The session uses `browserLocalPersistence` (IndexedDB) until sign-out or until site data for this origin is cleared.
 
-When those four values are set:
+`VITE_FIREBASE_*` overrides the public web config baked into `src/auth/access.ts`. `VITE_OWNER_EMAIL` defaults to `eastonjudecox@gmail.com`. A verified owner gets Premium and an Owner badge. Anyone else gets Premium only when Firestore `entitlements/{uid}.premium` is true. The client can still be modified to show Pro controls. `firestore.rules` is what stops a visitor from writing their own entitlement.
 
-- The desk stays behind a loading state until `onAuthStateChanged` reports a user. There is no flash of the app before that.
-- Google is the primary button. GitHub is a second button on the same Firebase project.
-- The session uses `browserLocalPersistence` (IndexedDB). It survives reloads and browser restarts. Sign-out, or clearing site data for this origin, removes it. It is not `sessionStorage`.
-- Settings shows the signed-in email and Firebase uid, and a Sign out button.
-- Premium is granted when the uid equals `VITE_OWNER_UID`, or when `entitlements/{uid}` has `premium: true`. Other signed-in people still see Pay for Premium.
-- The client can still be modified to show Pro controls. `firestore.rules` is what stops someone from writing their own entitlement. Deploy those rules and create the owner document from the Firebase console (rules deny client writes).
-
-### Firebase setup
-
-1. Create a Firebase project.
-2. Authentication → Sign-in method → enable Google.
-3. Authentication → Settings → Authorized domains → add `eastonjudecox-png.github.io` (and `localhost` for local dev).
-4. Project settings → Your apps → add a Web app. Copy `apiKey`, `authDomain`, `projectId`, and `appId`.
-5. Add those four as repository variables: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`. The Pages workflow reads them at build time. Until they are set, the live site stays ungated.
-6. Sign in once, open Settings, and copy the Firebase uid shown there (it is also printed in the browser console).
-7. Add repository variable `VITE_OWNER_UID` with that uid, then rebuild. That uid gets Premium.
-8. Create a Firestore database and deploy `firestore.rules` (`entitlements/{uid}` is readable by that user and not writable from the client). In the console, create `entitlements/{that uid}` with field `premium` = `true`. Console writes bypass the client rules.
-9. Optional GitHub button: enable the GitHub provider in Firebase, create a GitHub OAuth App, and set the callback URL to `https://PROJECT_ID.firebaseapp.com/__/auth/handler`. Skip this if you only want Google.
-10. Re-run the Pages workflow so the new variables are baked into the client. The live site stays ungated until that deploy.
+Paste `firestore.rules` into the Firebase console (Firestore → Rules) or deploy it with the Firebase CLI. The rules are not applied by the GitHub Pages workflow.
 
 ## Local development
 
@@ -122,7 +104,7 @@ https://eastonjudecox-png.github.io/chartroom/
 
 The current build is intentionally local:
 
-- Sign-in, when configured, identifies a person. It does not bill them. Premium for the owner uid is an allowlist, not a payment check.
+- Sign-in identifies a person. It does not bill them. Premium for the owner email is an allowlist, not a payment check.
 - No server, so there is nothing to sync.
 - The paper book, journal, and settings are one versioned JSON document.
 

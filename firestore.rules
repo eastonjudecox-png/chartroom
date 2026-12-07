@@ -1,11 +1,22 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Written from the Firebase console or Admin SDK only.
-    // A signed-in user may read their own entitlement. They cannot grant it.
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email == 'eastonjudecox@gmail.com';
+    }
+
+    match /users/{uid}/{document=**} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
     match /entitlements/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow create, update, delete: if false;
+      allow read: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow create, update, delete: if isOwner();
     }
 
     match /{document=**} {
