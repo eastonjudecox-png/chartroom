@@ -1,4 +1,8 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
+
+const rootDir = fileURLToPath(new URL('.', import.meta.url));
 
 const base = process.env.GITHUB_PAGES === 'true' ? '/chartroom/' : '/';
 
@@ -10,7 +14,7 @@ function serviceWorker(): Plugin {
       const assets = Object.keys(bundle)
         .filter((file) => !file.endsWith('.map'))
         .map((file) => `${base}${file}`);
-      const shell = ['', 'index.html', 'manifest.webmanifest', 'favicon.svg', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'brand/icon.svg', 'brand/logo.svg'].map(
+      const shell = ['', 'index.html', 'auth-action.html', 'manifest.webmanifest', 'favicon.svg', 'icons/icon-32.png', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'brand/icon.svg', 'brand/logo.svg'].map(
         (file) => `${base}${file}`,
       );
       const precache = [...new Set([...shell, ...assets])];
@@ -55,5 +59,14 @@ self.addEventListener('fetch',(event)=>{
 export default defineConfig({
   base,
   plugins: [serviceWorker()],
-  build: { sourcemap: false, target: 'es2022' },
+  build: {
+    sourcemap: false,
+    target: 'es2022',
+    rollupOptions: {
+      input: {
+        main: resolve(rootDir, 'index.html'),
+        authAction: resolve(rootDir, 'auth-action.html'),
+      },
+    },
+  },
 });

@@ -15,6 +15,11 @@ root.style.setProperty('--navy', config.colors.navy);
 root.style.setProperty('--bg', config.colors.paper);
 root.style.setProperty('--down', config.colors.down);
 
+const actionSearch = new URLSearchParams(location.search);
+if (actionSearch.get('oobCode') && actionSearch.get('mode') && !location.pathname.endsWith('auth-action.html')) {
+  location.replace(`${import.meta.env.BASE_URL}auth-action.html${location.search}`);
+}
+
 const mount = document.querySelector<HTMLElement>('#app');
 if (!mount) throw new Error('Missing #app');
 

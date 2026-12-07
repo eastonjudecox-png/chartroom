@@ -16,7 +16,10 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, getFirestore } from 'firebase/firestore';
 import { hasPremium, isVerified, needsEmailVerification, type AuthIdentity } from './access';
+import { authErrorMessage } from './errors';
 import { getFirebaseApp } from './firebase';
+
+export { authErrorMessage };
 
 export interface SessionUser extends AuthIdentity {
   uid: string;
@@ -131,17 +134,4 @@ export async function startAuthSession(
     signOut: () => signOut(auth),
     stop,
   };
-}
-
-export function authErrorMessage(error: unknown): string {
-  const code = (error as { code?: string }).code ?? '';
-  if (code === 'auth/email-already-in-use') return 'That email already has an account. Sign in instead.';
-  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-login-credentials') {
-    return 'Email or password is incorrect.';
-  }
-  if (code === 'auth/weak-password') return 'Use at least 6 characters.';
-  if (code === 'auth/invalid-email') return 'Enter a valid email address.';
-  if (code === 'auth/too-many-requests') return 'Too many attempts. Wait a moment and try again.';
-  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return 'Google sign-in was cancelled.';
-  return 'That did not finish. Try again.';
 }
