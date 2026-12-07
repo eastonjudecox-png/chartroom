@@ -288,6 +288,10 @@ h1, h2, h3, p { margin: 0; }
 .chart-resize { display: flex; align-items: center; gap: 8px; padding: 4px 12px 8px; }
 .chart-resize button { min-width: 44px; min-height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; }
 .chart-grip { flex: 1; cursor: ns-resize; touch-action: none; color: var(--muted); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
+.exit-block { display: grid; gap: 6px; }
+.exit-head { display: flex; justify-content: space-between; align-items: center; }
+.exit-row { display: grid; grid-template-columns: 1fr 72px 28px; gap: 6px; align-items: center; }
+.exit-row input { min-height: 40px; border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; background: var(--surface); width: 100%; }
 .readout { min-height: 18px; color: var(--muted); font-size: 12px; padding: 6px 16px 12px; }
 .pattern-list { display: flex; gap: 8px; overflow: auto; padding: 0 14px 14px; }
 .pattern-chip {

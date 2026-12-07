@@ -1,8 +1,10 @@
 import {
   ColorType,
   CrosshairMode,
+  LineStyle,
   createChart,
   type IChartApi,
+  type IPriceLine,
   type ISeriesApi,
   type SeriesMarker,
   type UTCTimestamp,
@@ -26,6 +28,7 @@ export class ChartPane {
   private line: ISeriesApi<'Line'> | null = null;
   private host: HTMLElement | null = null;
   private mode: 'candle' | 'line' | null = null;
+  private protection: IPriceLine[] = [];
 
   mount(host: HTMLElement): void {
     if (this.host === host && this.chart) return;
@@ -129,6 +132,26 @@ export class ChartPane {
     if (fit && data.length) this.chart.timeScale().fitContent();
   }
 
+  setProtectionLines(lines: { price: number; title: string; color: string }[]): void {
+    const series = this.candles ?? this.line;
+    if (!series) return;
+    for (const line of this.protection) series.removePriceLine(line);
+    this.protection = [];
+    for (const line of lines) {
+      if (!(line.price > 0)) continue;
+      this.protection.push(
+        series.createPriceLine({
+          price: line.price,
+          color: line.color,
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: line.title,
+        }),
+      );
+    }
+  }
+
   private bindCrosshair(onCrosshair?: (text: string) => void): void {
     if (!this.chart || !onCrosshair) return;
     this.chart.subscribeCrosshairMove((param) => {
@@ -152,6 +175,7 @@ export class ChartPane {
   }
 
   private clearSeries(): void {
+    this.protection = [];
     if (!this.chart) return;
     if (this.candles) this.chart.removeSeries(this.candles);
     if (this.volume) this.chart.removeSeries(this.volume);

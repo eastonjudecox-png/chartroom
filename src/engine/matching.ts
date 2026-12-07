@@ -1,3 +1,4 @@
+import { nearestStop, nearestTake, validateExitLevels, type ExitLevel } from './exits';
 import { isLiquidated, limitIsMarketable, limitTriggered, liquidationPrice, pnlUsd, roundDown, stopTriggered, takeProfitTriggered } from './math';
 import type { Book, ClosedTrade, EngineEvent, FillRecord, Position, Result, Side, WorkingOrder } from './types';
 import { err, ok } from './types';
@@ -15,6 +16,8 @@ export interface PerpOrderInput {
   limitPrice?: number;
   stopLoss?: number;
   takeProfit?: number;
+  stops?: ExitLevel[];
+  takes?: ExitLevel[];
 }
 
 export interface SpotOrderInput {
@@ -64,8 +67,16 @@ export function createBook(cash: number): Book {
 export function cloneBook(book: Book): Book {
   return {
     cash: book.cash,
-    positions: book.positions.map((p) => ({ ...p })),
-    orders: book.orders.map((o) => ({ ...o })),
+    positions: book.positions.map((p) => ({
+      ...p,
+      stops: p.stops?.map((level) => ({ ...level })),
+      takes: p.takes?.map((level) => ({ ...level })),
+    })),
+    orders: book.orders.map((o) => ({
+      ...o,
+      stops: o.stops?.map((level) => ({ ...level })),
+      takes: o.takes?.map((level) => ({ ...level })),
+    })),
     closed: book.closed.map((t) => ({ ...t })),
     fills: book.fills.map((f) => ({ ...f })),
   };
@@ -155,7 +166,11 @@ export function openPerp(book: Book, input: PerpOrderInput, env: TradeEnv): Resu
   if (input.orderType === 'limit') {
     if (!(input.limitPrice && input.limitPrice > 0)) return err('Enter a limit price.');
   }
-  const guard = validateProtection(input.side, ref ?? env.price, input.stopLoss, input.takeProfit);
+  const levelError = validateExitLevels(input.side, ref ?? env.price, input.stops ?? [], input.takes ?? []);
+  if (levelError) return err(levelError);
+  const stopLoss = input.stops?.length ? nearestStop(input.side, input.stops) : input.stopLoss;
+  const takeProfit = input.takes?.length ? nearestTake(input.side, input.takes) : input.takeProfit;
+  const guard = validateProtection(input.side, ref ?? env.price, stopLoss, takeProfit);
   if (guard) return err(guard);
   if (!(input.sizing.value > 0)) return err('Enter an amount to begin.');
 
@@ -185,8 +200,10 @@ export function openPerp(book: Book, input: PerpOrderInput, env: TradeEnv): Resu
       size,
       limitPrice: price,
       leverage: input.leverage,
-      stopLoss: input.stopLoss,
-      takeProfit: input.takeProfit,
+      stopLoss,
+      takeProfit,
+      stops: input.stops,
+      takes: input.takes,
       reservedAccount: debit,
       createdAt: env.now,
       szDecimals: input.szDecimals,
@@ -197,12 +214,23 @@ export function openPerp(book: Book, input: PerpOrderInput, env: TradeEnv): Resu
   }
 
   const fillPrice = input.orderType === 'limit' ? price : env.price;
-  return ok(commitPerpOpen(next, input, fillPrice, size, marginAccount, feeAccount, env, input.orderType === 'limit' ? 'limit' : 'market'));
+  return ok(
+    commitPerpOpen(
+      next,
+      { ...input, stopLoss, takeProfit },
+      fillPrice,
+      size,
+      marginAccount,
+      feeAccount,
+      env,
+      input.orderType === 'limit' ? 'limit' : 'market',
+    ),
+  );
 }
 
 function commitPerpOpen(
   book: Book,
-  input: Pick<PerpOrderInput, 'coin' | 'symbol' | 'name' | 'side' | 'leverage' | 'stopLoss' | 'takeProfit'>,
+  input: Pick<PerpOrderInput, 'coin' | 'symbol' | 'name' | 'side' | 'leverage' | 'stopLoss' | 'takeProfit' | 'stops' | 'takes'>,
   fillPrice: number,
   size: number,
   marginAccount: number,
@@ -226,6 +254,9 @@ function commitPerpOpen(
     costAccount: 0,
     stopLoss: input.stopLoss,
     takeProfit: input.takeProfit,
+    stops: input.stops?.map((level) => ({ ...level })),
+    takes: input.takes?.map((level) => ({ ...level })),
+    exitBasis: input.stops?.length || input.takes?.length ? size : undefined,
     openedAt: env.now,
     feesAccount: feeAccount,
   };
@@ -553,6 +584,62 @@ export function closePosition(
   return ok({ book: next, events: [event] });
 }
 
+function fillExitLevels(
+  book: Book,
+  position: Position,
+  kind: 'stop' | 'take',
+  prev: number | undefined,
+  price: number,
+  env: StepEnv,
+  fx: number,
+  events: EngineEvent[],
+): boolean {
+  let fired = false;
+  for (let guard = 0; guard < 8; guard++) {
+    const live = book.positions.find((item) => item.id === position.id);
+    if (!live) return fired;
+    const stored = kind === 'stop' ? live.stops : live.takes;
+    const levels = stored?.length
+      ? stored
+      : kind === 'stop'
+        ? live.stopLoss
+          ? [{ price: live.stopLoss, fraction: 1 }]
+          : []
+        : live.takeProfit
+          ? [{ price: live.takeProfit, fraction: 1 }]
+          : [];
+    const triggered = levels
+      .map((level, index) => ({ level, index }))
+      .filter(({ level }) =>
+        kind === 'stop'
+          ? stopTriggered(live.side, prev, price, level.price)
+          : takeProfitTriggered(live.side, prev, price, level.price),
+      );
+    if (!triggered.length) return fired;
+    const higherFirst = (kind === 'stop' && live.side === 'long') || (kind === 'take' && live.side === 'short');
+    triggered.sort((a, b) => (higherFirst ? b.level.price - a.level.price : a.level.price - b.level.price));
+    const hit = triggered[0]!;
+    const basis = live.exitBasis && live.exitBasis > 0 ? live.exitBasis : live.size;
+    const qty = Math.min(live.size, basis * hit.level.fraction);
+    const fraction = qty / live.size;
+    if (!(fraction > 0)) return fired;
+    const reason = kind === 'stop' ? 'stop' : 'take-profit';
+    events.push(
+      live.kind === 'spot'
+        ? closeSpot(book, live, fraction, hit.level.price, env.memeFee, env.slippage, fx, env.now, reason, reason)
+        : closePerp(book, live, fraction, hit.level.price, env.takerFee, fx, env.now, reason, reason),
+    );
+    fired = true;
+    const still = book.positions.find((item) => item.id === position.id);
+    if (!still) return true;
+    if (kind === 'stop' && still.stops) still.stops = still.stops.filter((_, index) => index !== hit.index);
+    if (kind === 'take' && still.takes) still.takes = still.takes.filter((_, index) => index !== hit.index);
+    if (kind === 'stop' && !still.stops?.length) delete still.stopLoss;
+    if (kind === 'take' && !still.takes?.length) delete still.takeProfit;
+  }
+  return fired;
+}
+
 export function step(book: Book, env: StepEnv): TradeSuccess {
   const next = cloneBook(book);
   const events: EngineEvent[] = [];
@@ -607,24 +694,10 @@ export function step(book: Book, env: StepEnv): TradeSuccess {
       }
     }
 
-    const triggerRef = live.kind === 'spot' ? price : price;
-    if (stopTriggered(live.side, prev, triggerRef, live.stopLoss)) {
-      const exit = live.stopLoss as number;
-      events.push(
-        live.kind === 'spot'
-          ? closeSpot(next, live, 1, exit, env.memeFee, env.slippage, fx, env.now, 'stop', 'stop')
-          : closePerp(next, live, 1, exit, env.takerFee, fx, env.now, 'stop', 'stop'),
-      );
-      continue;
-    }
-    if (takeProfitTriggered(live.side, prev, triggerRef, live.takeProfit)) {
-      const exit = live.takeProfit as number;
-      events.push(
-        live.kind === 'spot'
-          ? closeSpot(next, live, 1, exit, env.memeFee, env.slippage, fx, env.now, 'take-profit', 'take-profit')
-          : closePerp(next, live, 1, exit, env.takerFee, fx, env.now, 'take-profit', 'take-profit'),
-      );
-    }
+    const triggerRef = price;
+    const stopped = fillExitLevels(next, live, 'stop', prev, triggerRef, env, fx, events);
+    if (stopped) continue;
+    fillExitLevels(next, live, 'take', prev, triggerRef, env, fx, events);
   }
 
   return { book: next, events };
