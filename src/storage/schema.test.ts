@@ -17,6 +17,43 @@ describe('storage', () => {
     expect(state.settings.takerFee).toBeGreaterThan(0);
   });
 
+  it('drops a stored device passcode so the desk is not locked', () => {
+    const state = migrate({
+      version: 1,
+      settings: {
+        lockEnabled: true,
+        lockOnResume: true,
+        passcode: { salt: 'abc', hash: 'def', iterations: 120000 },
+      },
+    });
+    expect(state.settings.lockEnabled).toBe(false);
+    expect(state.settings.lockOnResume).toBe(false);
+    expect(state.settings.passcode).toBeNull();
+  });
+
+  it('rewrites a stored passcode out of device storage', () => {
+    const memory = new Map<string, string>();
+    const storage: KeyValueStorage = {
+      getItem: (key) => memory.get(key) ?? null,
+      setItem: (key, value) => void memory.set(key, value),
+      removeItem: (key) => void memory.delete(key),
+    };
+    memory.set(
+      'chartroom.state',
+      JSON.stringify({
+        version: 1,
+        settings: { lockEnabled: true, passcode: { salt: 'a', hash: 'b', iterations: 1 } },
+        book: { cash: 10, positions: [], orders: [], closed: [], fills: [] },
+      }),
+    );
+    const store = new AccountStore(storage);
+    expect(store.snapshot.settings.lockEnabled).toBe(false);
+    expect(store.snapshot.settings.passcode).toBeNull();
+    const saved = JSON.parse(memory.get('chartroom.state') ?? '{}') as { settings: { lockEnabled: boolean; passcode: unknown } };
+    expect(saved.settings.lockEnabled).toBe(false);
+    expect(saved.settings.passcode).toBeNull();
+  });
+
   it('ignores corrupt storage and round-trips through the store', () => {
     const memory = new Map<string, string>();
     const storage: KeyValueStorage = {

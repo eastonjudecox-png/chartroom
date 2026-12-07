@@ -1,4 +1,4 @@
-import { ownerUidFrom, readFirebaseConfig, shouldSkipPasscode } from '../auth/access';
+import { ownerUidFrom, readFirebaseConfig } from '../auth/access';
 import { startAuthSession, type AuthSession } from '../auth/session';
 import { config, type IntervalId } from '../config';
 import { fetchFx, type FxQuote } from '../data/fx';
@@ -11,7 +11,6 @@ import type { Candle } from '../data/types';
 import { cancelOrder, closePosition, openPerp, openSpot, step, unrealizedAccount } from '../engine/matching';
 import type { EngineEvent, JournalEntry, Side } from '../engine/types';
 import { findTerm } from '../glossary/terms';
-import { hashPasscode, isValidPasscode, verifyPasscode } from '../storage/passcode';
 import { AccountStore } from '../storage/store';
 import { ChartPane } from './chartPane';
 import { closeDialogHtml, reduceCloseConfirm, type CloseTarget } from './confirmClose';
@@ -22,7 +21,6 @@ import {
   accountEquity,
   blotterHtml,
   authLoadingHtml,
-  lockHtml,
   loginHtml,
   memeListHtml,
   modalHtml,
@@ -63,13 +61,6 @@ export class App {
   private readonly memes = createLiveMemeFeed();
   private readonly chart = new ChartPane();
   private shell = false;
-  private locked = false;
-  private setup = false;
-  private pass = '';
-  private passConfirm = '';
-  private passStage: 'enter' | 'confirm' = 'enter';
-  private passError = '';
-  private shake = false;
   private route: Route = 'markets';
   private memeAddress = '';
   private marketQuery = '';
@@ -116,10 +107,7 @@ export class App {
   private authSession: AuthSession | null = null;
   private signedInLabel = '';
   private signedInUid = '';
-  private ownerSession = false;
   private seenUid = '';
-  private lastActivity = Date.now();
-  private hiddenAt = 0;
   private searchTimer = 0;
   private memeTimer = 0;
   private fxTimer = 0;
@@ -131,19 +119,17 @@ export class App {
     this.hub.subscribe(() => this.onQuotes());
     this.hub.start();
     this.readHash();
-    if (!this.beginAuth()) this.bootLock();
+    this.beginAuth();
     window.addEventListener('hashchange', () => {
       this.readHash();
       this.renderScreen();
     });
-    document.addEventListener('visibilitychange', () => this.onVisibility());
     window.addEventListener('pointerdown', (event) => this.onPointerDown(event), { capture: true });
     window.addEventListener('pointermove', (event) => this.moveChartDrag(event));
     window.addEventListener('pointerup', () => this.endChartDrag());
     window.addEventListener('pointercancel', () => this.endChartDrag());
     this.applyTradeChartHeight(this.tradeChartHeight, false);
     window.addEventListener('keydown', (event) => this.onKey(event));
-    window.setInterval(() => this.checkIdle(), 5000);
     void this.refreshFx();
     this.fxTimer = window.setInterval(() => void this.refreshFx(), 60_000);
     void this.refreshMemes();
@@ -170,7 +156,6 @@ export class App {
     void startAuthSession(firebaseConfig, ownerUid, (user, premium) => {
       grantSessionPremium(premium);
       if (!user) {
-        this.ownerSession = false;
         this.seenUid = '';
         this.signedInLabel = '';
         this.signedInUid = '';
@@ -183,15 +168,8 @@ export class App {
       this.seenUid = user.uid;
       this.signedInUid = user.uid;
       this.signedInLabel = user.email || user.displayName || 'Signed in';
-      this.ownerSession = shouldSkipPasscode(user.uid, ownerUid);
       this.authGate = 'in';
-      if (firstSight) {
-        if (this.ownerSession) {
-          this.locked = false;
-          this.setup = false;
-        } else this.bootLock();
-        this.shell = false;
-      }
+      if (firstSight) this.shell = false;
       this.render();
     }).then(
       (session) => {
@@ -202,7 +180,6 @@ export class App {
         grantSessionPremium(false);
         this.authGate = 'off';
         this.authSession = null;
-        this.bootLock();
         this.render();
       },
     );
@@ -222,7 +199,6 @@ export class App {
   }
 
   private onPointerDown(event: PointerEvent): void {
-    this.bump();
     const grip = (event.target as HTMLElement | null)?.closest?.('[data-action="chart-drag"]');
     if (!grip) return;
     this.chartDrag = { y: event.clientY, height: this.tradeChartHeight, pointer: event.pointerId };
@@ -251,21 +227,6 @@ export class App {
     requestAnimationFrame(() => this.chart.refit());
   }
 
-  private bootLock(): void {
-    if (this.ownerSession) {
-      this.locked = false;
-      this.setup = false;
-      return;
-    }
-    const settings = this.store.snapshot.settings;
-    if (settings.lockEnabled && !settings.passcode) {
-      this.setup = true;
-      this.locked = true;
-    } else if (settings.lockEnabled && settings.passcode) {
-      this.locked = true;
-    }
-  }
-
   private readHash(): void {
     const raw = location.hash.replace(/^#\/?/, '');
     if (raw.startsWith('meme/')) {
@@ -287,41 +248,6 @@ export class App {
 
   private fxRate(): number {
     return this.fx?.usdToAccount && this.fx.usdToAccount > 0 ? this.fx.usdToAccount : 1;
-  }
-
-  private bump(): void {
-    this.lastActivity = Date.now();
-  }
-
-  private checkIdle(): void {
-    const settings = this.settings();
-    if (!settings.lockEnabled || !settings.passcode || this.locked) return;
-    if (settings.inactivityMs > 0 && Date.now() - this.lastActivity > settings.inactivityMs) this.lock();
-  }
-
-  private onVisibility(): void {
-    if (document.hidden) {
-      this.hiddenAt = Date.now();
-      return;
-    }
-    const settings = this.settings();
-    if (settings.lockEnabled && settings.passcode && settings.lockOnResume && this.hiddenAt && Date.now() - this.hiddenAt > 1500) {
-      this.lock();
-    }
-    this.hiddenAt = 0;
-  }
-
-  private lock(): void {
-    if (this.ownerSession || this.gated()) return;
-    if (!this.settings().passcode) return;
-    this.capture();
-    this.locked = true;
-    this.setup = false;
-    this.pass = '';
-    this.passError = '';
-    this.shell = false;
-    this.chart.destroy();
-    this.render();
   }
 
   private model(): ViewModel {
@@ -382,17 +308,6 @@ export class App {
       this.bindOnce();
       return;
     }
-    if (this.locked) {
-      this.root.innerHTML = lockHtml({
-        setup: this.setup,
-        stage: this.passStage,
-        length: this.pass.length,
-        error: this.passError,
-        shake: this.shake,
-      });
-      this.bindOnce();
-      return;
-    }
     if (!this.shell) {
       this.root.innerHTML = shellHtml();
       this.shell = true;
@@ -425,7 +340,7 @@ export class App {
   }
 
   private renderScreen(capture = true): void {
-    if (this.locked || this.gated()) return;
+    if (this.gated()) return;
     if (capture) this.capture();
     const screen = document.getElementById('screen');
     if (!screen) return;
@@ -525,13 +440,8 @@ export class App {
       }
       return;
     }
-    if (action === 'pass-digit') this.pushDigit(button.dataset.digit ?? '');
-    else if (action === 'pass-del') this.pass = this.pass.slice(0, -1);
-    else if (action === 'pass-clear') this.pass = '';
-    else if (action === 'pass-go') await this.submitPass();
-    else if (action === 'nav') this.go(button.dataset.route as Route);
+    if (action === 'nav') this.go(button.dataset.route as Route);
     else if (action === 'more') document.getElementById('more-menu')?.classList.toggle('hidden');
-    else if (action === 'lock') this.lock();
     else if (action === 'favorite') {
       event.stopPropagation();
       const coin = button.dataset.coin ?? '';
@@ -644,21 +554,11 @@ export class App {
       this.store.resetTrading();
       this.modal = false;
       this.toast('Paper account reset');
-    } else if (action === 'change-passcode') await this.changePasscode();
-    else if (action === 'disable-passcode') await this.disablePasscode();
-    else if (action === 'enable-passcode') {
-      this.setup = true;
-      this.locked = true;
-      this.pass = '';
-      this.passStage = 'enter';
-      this.shell = false;
-      this.chart.destroy();
     }
     if (action === 'journal-skip') this.paintSheet();
     if (action === 'ask-reset' || action === 'close-modal') {
       this.paintModals();
     }
-    if (this.locked && ['pass-digit', 'pass-del', 'pass-clear', 'pass-go', 'enable-passcode'].includes(action ?? '')) this.render();
   }
 
   private syncTicketButtons(): void {
@@ -671,65 +571,6 @@ export class App {
     this.root.querySelectorAll<HTMLElement>('[data-action="leverage"]').forEach((el) => el.classList.toggle('active', Number(el.dataset.lev) === this.ticket.leverage));
     const submit = this.root.querySelector('[data-action="submit-order"]');
     if (submit) submit.textContent = this.ticket.side === 'long' ? 'Open long' : 'Open short';
-  }
-
-  private pushDigit(digit: string): void {
-    if (this.pass.length >= 6) return;
-    this.pass += digit;
-    this.passError = '';
-    if (!this.setup && this.pass.length === 6) void this.submitPass();
-  }
-
-  private async submitPass(): Promise<void> {
-    if (!isValidPasscode(this.pass)) {
-      this.failPass('Use 4 to 6 digits.');
-      return;
-    }
-    if (this.setup) {
-      if (this.passStage === 'enter') {
-        this.passConfirm = this.pass;
-        this.pass = '';
-        this.passStage = 'confirm';
-        this.render();
-        return;
-      }
-      if (this.pass !== this.passConfirm) {
-        this.passStage = 'enter';
-        this.passConfirm = '';
-        this.failPass('Those codes did not match. Try again.');
-        return;
-      }
-      const record = await hashPasscode(this.pass);
-      this.store.patchSettings({ passcode: record, lockEnabled: true });
-      this.finishUnlock();
-      return;
-    }
-    const record = this.settings().passcode;
-    if (!record || !(await verifyPasscode(this.pass, record))) {
-      this.failPass('Wrong passcode.');
-      return;
-    }
-    this.finishUnlock();
-  }
-
-  private failPass(message: string): void {
-    this.passError = message;
-    this.pass = '';
-    this.shake = true;
-    this.render();
-    window.setTimeout(() => {
-      this.shake = false;
-    }, 400);
-  }
-
-  private finishUnlock(): void {
-    this.locked = false;
-    this.setup = false;
-    this.pass = '';
-    this.passStage = 'enter';
-    this.shell = false;
-    this.lastActivity = Date.now();
-    this.render();
   }
 
   private go(route: Route): void {
@@ -1190,7 +1031,6 @@ export class App {
     }
     this.match(next);
     this.prices = next;
-    if (this.locked) return;
     const screen = document.getElementById('screen');
     if (!screen || !this.shell) return;
     const known = screen.querySelectorAll('[data-live="px"]').length;
@@ -1288,7 +1128,7 @@ export class App {
   }
 
   private onStore(): void {
-    if (this.locked || this.gated()) return;
+    if (this.gated()) return;
     this.patchAccount();
     if (this.route === 'history' || this.route === 'journal' || this.route === 'settings' || this.route === 'markets') this.renderScreen();
     else {
@@ -1322,11 +1162,11 @@ export class App {
           this.memeTicks.push({ time: Math.floor(Date.now() / 1000), value: updated.priceUsd });
         }
       }
-      if (!this.locked && this.route === 'memes' && !this.memeQuery && document.activeElement?.id !== 'meme-search') {
+      if (this.route === 'memes' && !this.memeQuery && document.activeElement?.id !== 'meme-search') {
         const list = document.getElementById('meme-list');
         if (list) list.innerHTML = memeListHtml(this.model());
       }
-      if (!this.locked && this.route === 'meme' && this.activeMeme?.priceUsd) {
+      if (this.route === 'meme' && this.activeMeme?.priceUsd) {
         const px = document.querySelector('.head-px');
         if (px) px.textContent = formatPx(this.activeMeme.priceUsd);
         this.patchRisk();
@@ -1439,7 +1279,6 @@ export class App {
   }
 
   private onKey(event: KeyboardEvent): void {
-    this.bump();
     if (event.key === 'Escape') {
       document.getElementById('popover')?.classList.add('hidden');
       document.getElementById('more-menu')?.classList.add('hidden');
@@ -1449,12 +1288,6 @@ export class App {
         this.paintSheet();
       }
     }
-    if (!this.locked) return;
-    if (/^\d$/.test(event.key)) this.pushDigit(event.key);
-    else if (event.key === 'Backspace') this.pass = this.pass.slice(0, -1);
-    else if (event.key === 'Enter') void this.submitPass();
-    else return;
-    this.render();
   }
 
   private saveSettings(): void {
@@ -1472,40 +1305,9 @@ export class App {
       memeFee: num('set-meme-fee', settings.memeFee * 100) / 100,
       memeSlippage: num('set-slip', settings.memeSlippage * 100) / 100,
       riskWarnPct: num('set-warn', settings.riskWarnPct * 100) / 100,
-      inactivityMs: Number((document.getElementById('set-idle') as HTMLSelectElement | null)?.value ?? settings.inactivityMs),
-      lockOnResume: (document.getElementById('set-resume') as HTMLInputElement | null)?.checked ?? settings.lockOnResume,
     });
     void this.refreshFx();
     this.toast('Preferences saved');
-  }
-
-  private async changePasscode(): Promise<void> {
-    const current = (document.getElementById('set-current') as HTMLInputElement | null)?.value ?? '';
-    const next = (document.getElementById('set-next') as HTMLInputElement | null)?.value ?? '';
-    const record = this.settings().passcode;
-    if (!record || !(await verifyPasscode(current, record))) {
-      this.toast('Current passcode does not match');
-      return;
-    }
-    if (!isValidPasscode(next)) {
-      this.toast('New passcode must be 4 to 6 digits');
-      return;
-    }
-    this.store.patchSettings({ passcode: await hashPasscode(next), lockEnabled: true });
-    this.toast('Passcode changed');
-    this.renderScreen();
-  }
-
-  private async disablePasscode(): Promise<void> {
-    const current = (document.getElementById('set-current') as HTMLInputElement | null)?.value ?? '';
-    const record = this.settings().passcode;
-    if (!record || !(await verifyPasscode(current, record))) {
-      this.toast('Current passcode does not match');
-      return;
-    }
-    this.store.patchSettings({ passcode: null, lockEnabled: false });
-    this.toast('Lock disabled');
-    this.renderScreen();
   }
 
   private exportCsv(): void {

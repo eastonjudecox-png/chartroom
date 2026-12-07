@@ -17,6 +17,7 @@ export class AccountStore {
 
   constructor(private readonly storage: KeyValueStorage, private readonly key = config.storageKey) {
     this.state = this.read();
+    this.forgetRetiredLock();
   }
 
   get snapshot(): PersistedState {
@@ -36,6 +37,14 @@ export class AccountStore {
     } catch {
       return freshState();
     }
+  }
+
+  /** Older builds stored a device PIN. Drop it so a returning browser is not locked. */
+  private forgetRetiredLock(): void {
+    const raw = this.storage.getItem(this.key);
+    if (!raw) return;
+    if (!/"lockEnabled"\s*:\s*true/.test(raw) && !/"passcode"\s*:\s*\{/.test(raw)) return;
+    this.storage.setItem(this.key, JSON.stringify(this.state));
   }
 
   update(mutator: (draft: PersistedState) => void): void {

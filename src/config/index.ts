@@ -9,9 +9,6 @@ export const config = {
   disclaimer: 'Simulated trading for education. Not financial advice. No real money.',
   memeDisclaimer:
     'Meme coins are extremely volatile and often go to zero. Simulated trading only. Not financial advice.',
-  passcodeNote:
-    'This passcode is a convenience lock on this device. It is not strong security, and anyone with access to the browser storage can remove it.',
-
   colors: {
     ink: '#141B2D',
     accent: '#16A34A',
