@@ -11,8 +11,9 @@ import { findTerm } from '../glossary/terms';
 import { hashPasscode, isValidPasscode, verifyPasscode } from '../storage/passcode';
 import { AccountStore } from '../storage/store';
 import { ChartPane } from './chartPane';
+import { closeDialogHtml, reduceCloseConfirm, type CloseTarget } from './confirmClose';
 import { historyCsv } from './csv';
-import { formatMoney, formatPct, formatPx, initials, signedClass } from './format';
+import { formatMoney, formatPct, formatPx, formatSize, initials, signedClass } from './format';
 import {
   accountEquity,
   blotterHtml,
@@ -89,6 +90,7 @@ export class App {
   private memeTake = '';
   private sheet: JournalDraft | null = null;
   private modal = false;
+  private pendingClose: CloseTarget | null = null;
   private lastFit = '';
   private lastActivity = Date.now();
   private hiddenAt = 0;
@@ -280,7 +282,7 @@ export class App {
     screen.innerHTML = screenHtml(view);
     screen.dataset.screen = this.route;
     document.getElementById('sheet-root')!.innerHTML = sheetHtml(this.sheet ? { ...this.sheet } : null);
-    document.getElementById('modal-root')!.innerHTML = modalHtml(this.modal);
+    this.paintModals();
     this.afterPaint(view);
     this.writeHash();
     this.hub.setChart(view.symbol, view.interval);
@@ -398,13 +400,17 @@ export class App {
       }
     }
     else if (action === 'submit-order') this.submitPerp();
-    else if (action === 'close-pos') this.close(button.dataset.id ?? '', 1);
+    else if (action === 'close-pos') this.askClose(button.dataset.id ?? '', 1);
     else if (action === 'close-part') {
       const id = button.dataset.id ?? '';
       const input = this.root.querySelector<HTMLInputElement>(`[data-partial="${CSS.escape(id)}"]`);
       const pct = Number(input?.value) / 100;
-      this.close(id, pct);
-    } else if (action === 'cancel-order') this.cancel(button.dataset.id ?? '');
+      this.askClose(id, pct);
+    } else if (action === 'cancel-order') this.askCancel(button.dataset.id ?? '');
+    else if (action === 'dismiss-close') {
+      if (button.classList.contains('modal-back') && event.target !== button) return;
+      this.dismissClose();
+    } else if (action === 'confirm-close') this.confirmClose();
     else if (action === 'pattern-info') this.openNote(button.dataset.name ?? 'Pattern', button.dataset.text ?? '', button);
     else if (action === 'term') this.openTerm(button.dataset.term ?? '', button);
     else if (action === 'meme-tab') {
@@ -414,7 +420,13 @@ export class App {
     } else if (action === 'open-meme') void this.openMeme(button.dataset.address ?? '');
     else if (action === 'retry-memes') void this.refreshMemes();
     else if (action === 'meme-buy') this.buyMeme();
-    else if (action === 'meme-sell') this.sellMeme(Number(button.dataset.pct) / 100);
+    else if (action === 'meme-sell') {
+      const token = this.activeMeme;
+      const position = token ? this.store.snapshot.book.positions.find((item) => item.coin === token.address) : undefined;
+      if (!token?.priceUsd || !position) return;
+      this.prices[token.address] = token.priceUsd;
+      this.askClose(position.id, Number(button.dataset.pct) / 100);
+    }
     else if (action === 'copy') {
       const value = button.dataset.copy ?? '';
       void navigator.clipboard?.writeText(value);
@@ -453,7 +465,7 @@ export class App {
     }
     if (action === 'journal-skip') this.paintSheet();
     if (action === 'ask-reset' || action === 'close-modal') {
-      document.getElementById('modal-root')!.innerHTML = modalHtml(this.modal);
+      this.paintModals();
     }
     if (this.locked && ['pass-digit', 'pass-del', 'pass-clear', 'pass-go', 'enable-passcode'].includes(action ?? '')) this.render();
   }
@@ -624,6 +636,71 @@ export class App {
     this.setOrderError();
   }
 
+  private paintModals(): void {
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    root.innerHTML = modalHtml(this.modal) + (this.pendingClose ? closeDialogHtml(this.pendingClose) : '');
+    if (this.pendingClose) root.querySelector<HTMLButtonElement>('button[data-action="dismiss-close"]')?.focus();
+  }
+
+  private askClose(id: string, fraction: number): void {
+    const position = this.store.snapshot.book.positions.find((item) => item.id === id);
+    if (!position || !(fraction > 0)) return;
+    const price = this.prices[position.coin] ?? position.entryPrice;
+    const next = reduceCloseConfirm(null, {
+      type: 'ask',
+      target: {
+        kind: 'position',
+        id,
+        symbol: position.symbol,
+        side: position.side,
+        sizeLabel: formatSize(position.size, position.kind === 'spot' ? 4 : 5),
+        priceLabel: formatPx(price),
+        fraction,
+      },
+    });
+    this.pendingClose = next.pending;
+    this.paintModals();
+  }
+
+  private askCancel(id: string): void {
+    const order = this.store.snapshot.book.orders.find((item) => item.id === id);
+    if (!order) return;
+    const next = reduceCloseConfirm(null, {
+      type: 'ask',
+      target: {
+        kind: 'order',
+        id,
+        symbol: order.symbol,
+        side: order.side,
+        sizeLabel: formatSize(order.size, 5),
+        priceLabel: formatPx(order.limitPrice),
+        fraction: 1,
+      },
+    });
+    this.pendingClose = next.pending;
+    this.paintModals();
+  }
+
+  private dismissClose(): void {
+    this.pendingClose = reduceCloseConfirm(this.pendingClose, { type: 'dismiss' }).pending;
+    this.paintModals();
+  }
+
+  private confirmClose(): void {
+    const next = reduceCloseConfirm(this.pendingClose, { type: 'confirm' });
+    this.pendingClose = next.pending;
+    this.paintModals();
+    if (!next.commit) return;
+    if (next.commit.kind === 'order') {
+      this.cancel(next.commit.id);
+      return;
+    }
+    const spot = this.store.snapshot.book.positions.find((item) => item.id === next.commit!.id)?.kind === 'spot';
+    this.close(next.commit.id, next.commit.fraction);
+    if (spot) this.renderScreen();
+  }
+
   private close(id: string, fraction: number): void {
     const position = this.store.snapshot.book.positions.find((item) => item.id === id);
     if (!position) return;
@@ -686,22 +763,6 @@ export class App {
     this.store.replaceBook(result.value.book);
     this.queueEvents(result.value.events);
     this.toast(`Bought paper ${token.symbol}`);
-    this.renderScreen();
-  }
-
-  private sellMeme(fraction: number): void {
-    const token = this.activeMeme;
-    if (!token) return;
-    const position = this.store.snapshot.book.positions.find((item) => item.coin === token.address);
-    if (!position || !token.priceUsd) return;
-    const result = closePosition(this.store.snapshot.book, position.id, fraction, this.env(token.priceUsd));
-    if (!result.ok) {
-      this.toast(result.error);
-      return;
-    }
-    this.store.replaceBook(result.value.book);
-    this.queueEvents(result.value.events);
-    this.toast(`Sold paper ${token.symbol}`);
     this.renderScreen();
   }
 
@@ -1132,6 +1193,7 @@ export class App {
     if (event.key === 'Escape') {
       document.getElementById('popover')?.classList.add('hidden');
       document.getElementById('more-menu')?.classList.add('hidden');
+      if (this.pendingClose) this.dismissClose();
       if (this.sheet) {
         this.sheet = null;
         this.paintSheet();
