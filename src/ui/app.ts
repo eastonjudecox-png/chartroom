@@ -14,6 +14,7 @@ import { hashPasscode, isValidPasscode, verifyPasscode } from '../storage/passco
 import { AccountStore } from '../storage/store';
 import { ChartPane } from './chartPane';
 import { closeDialogHtml, reduceCloseConfirm, type CloseTarget } from './confirmClose';
+import { clampTradeChartHeight, readTradeChartHeight, TRADE_CHART_DEFAULT, TRADE_CHART_STEP, writeTradeChartHeight } from './tradeChartSize';
 import { historyCsv } from './csv';
 import { formatMoney, formatPct, formatPx, formatSize, initials, signedClass } from './format';
 import {
@@ -95,6 +96,8 @@ export class App {
   private sheet: JournalDraft | null = null;
   private modal = false;
   private pendingClose: CloseTarget | null = null;
+  private tradeChartHeight = readTradeChartHeight(typeof localStorage === 'undefined' ? null : localStorage);
+  private chartDrag: { y: number; height: number; pointer: number } | null = null;
   private lastFit = '';
   private authGate: 'off' | 'loading' | 'login' | 'in' = 'off';
   private authError = '';
@@ -122,7 +125,11 @@ export class App {
       this.renderScreen();
     });
     document.addEventListener('visibilitychange', () => this.onVisibility());
-    window.addEventListener('pointerdown', () => this.bump(), { capture: true });
+    window.addEventListener('pointerdown', (event) => this.onPointerDown(event), { capture: true });
+    window.addEventListener('pointermove', (event) => this.moveChartDrag(event));
+    window.addEventListener('pointerup', () => this.endChartDrag());
+    window.addEventListener('pointercancel', () => this.endChartDrag());
+    this.applyTradeChartHeight(this.tradeChartHeight, false);
     window.addEventListener('keydown', (event) => this.onKey(event));
     window.setInterval(() => this.checkIdle(), 5000);
     void this.refreshFx();
@@ -200,6 +207,36 @@ export class App {
       this.authError = provider === 'google' ? 'Google sign-in did not finish. Try again.' : 'GitHub sign-in did not finish. Try again.';
       if (this.authGate === 'login') this.render();
     }
+  }
+
+  private onPointerDown(event: PointerEvent): void {
+    this.bump();
+    const grip = (event.target as HTMLElement | null)?.closest?.('[data-action="chart-drag"]');
+    if (!grip) return;
+    this.chartDrag = { y: event.clientY, height: this.tradeChartHeight, pointer: event.pointerId };
+    (grip as HTMLElement).setPointerCapture?.(event.pointerId);
+  }
+
+  private moveChartDrag(event: PointerEvent): void {
+    if (!this.chartDrag || event.pointerId !== this.chartDrag.pointer) return;
+    this.applyTradeChartHeight(this.chartDrag.height + (event.clientY - this.chartDrag.y), false);
+  }
+
+  private endChartDrag(): void {
+    if (!this.chartDrag) return;
+    this.chartDrag = null;
+    writeTradeChartHeight(localStorage, this.tradeChartHeight);
+  }
+
+  private nudgeTradeChart(delta: number): void {
+    this.applyTradeChartHeight(this.tradeChartHeight + delta, true);
+  }
+
+  private applyTradeChartHeight(height: number, persist: boolean): void {
+    this.tradeChartHeight = clampTradeChartHeight(height);
+    document.documentElement.style.setProperty('--trade-chart-h', `${this.tradeChartHeight}px`);
+    if (persist) writeTradeChartHeight(localStorage, this.tradeChartHeight);
+    requestAnimationFrame(() => this.chart.refit());
   }
 
   private bootLock(): void {
@@ -407,6 +444,7 @@ export class App {
       this.chart.setCandles(candles, hasPremium() && view.settings.patternOverlay ? view.patterns : null, (text) => this.readout(text), fit);
     }
     if (fit) this.lastFit = fitKey;
+    if (view.route === 'trade') requestAnimationFrame(() => this.chart.refit());
     document.querySelectorAll<HTMLImageElement>('img[data-fallback]').forEach((img) => {
       img.addEventListener('error', () => {
         const span = document.createElement('span');
@@ -514,6 +552,9 @@ export class App {
         this.patchRisk();
       }
     }
+    else if (action === 'chart-smaller') this.nudgeTradeChart(-TRADE_CHART_STEP);
+    else if (action === 'chart-larger') this.nudgeTradeChart(TRADE_CHART_STEP);
+    else if (action === 'chart-reset') this.applyTradeChartHeight(TRADE_CHART_DEFAULT, true);
     else if (action === 'submit-order') this.submitPerp();
     else if (action === 'close-pos') this.askClose(button.dataset.id ?? '', 1);
     else if (action === 'close-part') {
