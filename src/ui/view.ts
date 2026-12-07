@@ -107,41 +107,6 @@ function chg(value: number | null | undefined): string {
   return `<span class="chg ${signedClass(value)}">${formatPct(value)}</span>`;
 }
 
-export function lockHtml(opts: {
-  setup: boolean;
-  stage: 'enter' | 'confirm';
-  length: number;
-  error: string;
-  shake: boolean;
-}): string {
-  const title = opts.setup ? (opts.stage === 'confirm' ? 'Confirm passcode' : 'Set a passcode') : 'Chartroom is locked';
-  const copy = opts.setup
-    ? 'Choose 4 to 6 digits. This is a convenience lock on this device, not strong security.'
-    : 'Enter your passcode to open the paper desk.';
-  const dots = Array.from({ length: Math.max(4, opts.length) }, (_, i) => `<i class="${i < opts.length ? 'on' : ''}"></i>`).join('');
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'del'];
-  return `<section class="lock ${opts.shake ? 'shake' : ''}" data-screen="${opts.setup ? 'setup' : 'lock'}">
-    <div class="lock-card">
-      ${markSvg('#141B2D', '#141B2D', '#16A34A', 72)}
-      <h1>${title}</h1>
-      <p class="help">${copy}</p>
-      <div class="dots" aria-hidden="true">${dots}</div>
-      <p class="order-error" ${opts.error ? '' : 'hidden'}>${esc(opts.error)}</p>
-      ${opts.length >= 4 ? `<button class="btn btn-primary" type="button" data-action="pass-go" style="min-width:180px">${opts.setup && opts.stage === 'enter' ? 'Continue' : opts.setup ? 'Save passcode' : 'Unlock'}</button>` : ''}
-    </div>
-    <div class="keypad" role="group" aria-label="Passcode keypad">
-      ${keys
-        .map((key) => {
-          if (key === 'clear') return `<button type="button" class="key ghost" data-action="pass-clear">Clear</button>`;
-          if (key === 'del') return `<button type="button" class="key ghost" data-action="pass-del" aria-label="Delete">Delete</button>`;
-          return `<button type="button" class="key" data-action="pass-digit" data-digit="${key}">${key}</button>`;
-        })
-        .join('')}
-    </div>
-    <p class="lock-note">${esc(config.disclaimer)} ${esc(config.passcodeNote)}</p>
-  </section>`;
-}
-
 export function authLoadingHtml(): string {
   return `<section class="lock" data-screen="auth-loading">
     <div class="lock-card">
@@ -187,7 +152,6 @@ export function shellHtml(): string {
         <div class="kicker">Paper account</div>
         <div class="side-equity num" data-live="equity">—</div>
         <div class="side-cash num" data-live="cash">Cash —</div>
-        <button type="button" class="text-btn" data-action="lock">${icons.lock} Lock</button>
       </div>
     </aside>
     <div class="workspace">
@@ -197,7 +161,6 @@ export function shellHtml(): string {
           <button type="button" class="premium-btn" data-action="nav" data-route="premium">Pay for Premium</button>
           <div class="fx-pill num" data-live="fx">FX…</div>
           <div class="status-pill connecting" data-live="status"><i class="status-dot"></i><span>Connecting</span></div>
-          <button type="button" class="icon-btn" data-action="lock" aria-label="Lock">${icons.lock}</button>
         </div>
       </header>
       <div class="banner">${esc(config.disclaimer)}</div>
@@ -758,17 +721,7 @@ export function settingsHtml(view: ViewModel): string {
         <label class="field">Meme slippage %<input id="set-slip" class="bare" style="padding:0 12px" value="${pct(s.memeSlippage)}" /></label>
       </div>
       <label class="field">Warn when risk exceeds % of balance<input id="set-warn" class="bare" style="padding:0 12px" value="${pct(s.riskWarnPct)}" /></label>
-      <label class="field">Lock after<select id="set-idle" class="bare">${config.inactivityChoices.map((choice) => `<option value="${choice.ms}" ${choice.ms === s.inactivityMs ? 'selected' : ''}>${choice.label}</option>`).join('')}</select></label>
-      <label class="help"><input id="set-resume" type="checkbox" ${s.lockOnResume ? 'checked' : ''} /> Lock when I return to the app</label>
       <div class="setting-actions"><button type="button" class="btn btn-primary" data-action="save-settings">Save preferences</button></div>
-    </div>
-    <div class="card card-pad stack">
-      <div class="kicker">Convenience lock</div>
-      <h2 style="font-size:18px">${s.passcode ? 'Passcode is on' : 'Passcode is off'}</h2>
-      <p class="help">${esc(config.passcodeNote)}</p>
-      ${s.passcode ? `<label class="field">Current passcode<input id="set-current" class="bare" style="padding:0 12px" inputmode="numeric" /></label>
-        <label class="field">New passcode<input id="set-next" class="bare" style="padding:0 12px" inputmode="numeric" /></label>
-        <div class="setting-actions"><button type="button" class="btn" data-action="change-passcode">Change passcode</button><button type="button" class="btn" data-action="disable-passcode">Disable lock</button></div>` : `<button type="button" class="btn btn-primary" data-action="enable-passcode">Set a passcode</button>`}
     </div>
     ${
       view.authOn
@@ -785,7 +738,7 @@ export function settingsHtml(view: ViewModel): string {
     <div class="card card-pad stack">
       <div class="kicker">Reset</div>
       <h2 style="font-size:18px">Start the paper account over</h2>
-      <p class="help">Clears positions, orders, history, and journal on this device. Preferences and the passcode stay.</p>
+      <p class="help">Clears positions, orders, history, and journal on this device. Preferences stay.</p>
       <button type="button" class="btn btn-danger" data-action="ask-reset">Reset paper account</button>
     </div>
   </section>`;

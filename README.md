@@ -16,7 +16,6 @@ Chartroom is a static, client-side paper trading and trading-education app. It i
 - Risk check on the ticket: margin as a share of the paper account, notional, liquidation distance, and money at risk if the stop fills, including estimated fees. Warns above a configurable share of the account (default 2%) and when no stop is set.
 - Trade journal sheet after an open and after a close. Skip is allowed. Notes are editable in History and Journal.
 - Paper account in a chosen currency (default 10,000 CAD) with a live USD conversion rate on screen.
-- Convenience passcode (4–6 digits). Only a salted PBKDF2 hash is stored. The app locks after inactivity and when you return to it. This is not strong security.
 - Installable on a phone home screen. A service worker caches the app shell, not market data.
 
 ## Architecture
@@ -29,7 +28,7 @@ src/data          Market-data adapters behind small interfaces
   marketHub.ts    One Hyperliquid polling loop
   memes/          Pump.fun, GeckoTerminal, and DexScreener
 src/engine        Pure simulation: P&L, fees, liquidation, triggers, patterns
-src/storage       Versioned local schema, migration hook, passcode hash
+src/storage       Versioned local schema and migration hook
 src/glossary      Tooltip and glossary copy
 src/content       Learn articles
 src/ui            Shell, screens, chart, formatting
@@ -37,7 +36,7 @@ src/ui            Shell, screens, chart, formatting
 
 The simulation does not talk to the network. `src/engine` is covered by unit tests (`npm test`). A future subscription product can plug in at the edges without rewriting the matcher:
 
-- **Auth:** replace the device passcode gate. Do not treat the passcode hash as an account password.
+- **Auth:** Firebase sign-in, when configured, is the gate. A missing Firebase config leaves the desk open.
 - **Billing:** `hasPremium()` in `src/premium/entitlement.ts` is the only entitlement check. It returns false until a server verifies payment. The checkout link is `VITE_PREMIUM_CHECKOUT_URL` (`PREMIUM_CHECKOUT_URL`). Do not treat a local flag as paid.
 - **Sync:** `AccountStore` already speaks to a small `KeyValueStorage`. A signed-in sync adapter can replace `localStorage` and run `migrate()` on payloads from the server. The schema version is the hook.
 
@@ -81,7 +80,6 @@ When those four values are set:
 - The session uses `browserLocalPersistence` (IndexedDB). It survives reloads and browser restarts. Sign-out, or clearing site data for this origin, removes it. It is not `sessionStorage`.
 - Settings shows the signed-in email and Firebase uid, and a Sign out button.
 - Premium is granted when the uid equals `VITE_OWNER_UID`, or when `entitlements/{uid}` has `premium: true`. Other signed-in people still see Pay for Premium.
-- The convenience passcode is skipped only for the owner uid. Other people still get the device lock.
 - The client can still be modified to show Pro controls. `firestore.rules` is what stops someone from writing their own entitlement. Deploy those rules and create the owner document from the Firebase console (rules deny client writes).
 
 ### Firebase setup
@@ -92,14 +90,10 @@ When those four values are set:
 4. Project settings → Your apps → add a Web app. Copy `apiKey`, `authDomain`, `projectId`, and `appId`.
 5. Add those four as repository variables: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`. The Pages workflow reads them at build time. Until they are set, the live site stays ungated.
 6. Sign in once, open Settings, and copy the Firebase uid shown there (it is also printed in the browser console).
-7. Add repository variable `VITE_OWNER_UID` with that uid, then rebuild. That uid gets Premium and skips the device passcode.
+7. Add repository variable `VITE_OWNER_UID` with that uid, then rebuild. That uid gets Premium.
 8. Create a Firestore database and deploy `firestore.rules` (`entitlements/{uid}` is readable by that user and not writable from the client). In the console, create `entitlements/{that uid}` with field `premium` = `true`. Console writes bypass the client rules.
 9. Optional GitHub button: enable the GitHub provider in Firebase, create a GitHub OAuth App, and set the callback URL to `https://PROJECT_ID.firebaseapp.com/__/auth/handler`. Skip this if you only want Google.
 10. Re-run the Pages workflow so the new variables are baked into the client. The live site stays ungated until that deploy.
-
-## Passcode
-
-The lock is a convenience so a shared screen is not left open on the paper desk. The app stores a random salt and a PBKDF2-SHA-256 hash (120,000 iterations), not the digits. Anyone who can open developer tools can clear site data and remove the lock. Do not reuse a banking PIN.
 
 ## Local development
 

@@ -60,7 +60,7 @@ export function defaultSettings(): Settings {
     favorites: ['BTC', 'ETH'],
     patternOverlay: false,
     passcode: null,
-    lockEnabled: true,
+    lockEnabled: false,
     lastSymbol: 'BTC',
     interval: '1h',
   };
@@ -100,9 +100,9 @@ function normalizeState(raw: Record<string, unknown>): PersistedState {
   if (!config.currencies.includes(settings.currency)) settings.currency = config.defaultCurrency;
   if (settings.mode !== 'beginner' && settings.mode !== 'pro') settings.mode = 'beginner';
   if (!Array.isArray(settings.favorites)) settings.favorites = [...defaults.settings.favorites];
-  if (!settings.passcode || typeof settings.passcode.hash !== 'string' || typeof settings.passcode.salt !== 'string') {
-    settings.passcode = null;
-  }
+  settings.passcode = null;
+  settings.lockEnabled = false;
+  settings.lockOnResume = false;
   const bookIn = isRecord(raw.book) ? raw.book : {};
   const book: Book = {
     cash: typeof bookIn.cash === 'number' && Number.isFinite(bookIn.cash) ? bookIn.cash : settings.startingBalance,
