@@ -465,6 +465,16 @@ export function workspaceHtml(view: ViewModel): string {
         <button type="button" class="btn btn-primary only-mobile-trade" data-action="nav" data-route="trade">Trade ${esc(quote?.symbol ?? '')}</button>
       </div>
       <div id="chart-host" class="chart-host"></div>
+      ${
+        view.route === 'trade'
+          ? `<div class="chart-resize">
+        <button type="button" data-action="chart-smaller" aria-label="Shorter chart">−</button>
+        <button type="button" class="chart-grip" data-action="chart-drag" aria-label="Drag to resize the chart">Drag</button>
+        <button type="button" data-action="chart-larger" aria-label="Taller chart">+</button>
+        <button type="button" data-action="chart-reset">Reset</button>
+      </div>`
+          : ''
+      }
       <div class="readout" id="readout"></div>
       ${
         hasPremium() && view.settings.patternOverlay

@@ -162,6 +162,13 @@ export class ChartPane {
     this.mode = null;
   }
 
+  refit(): void {
+    if (!this.chart || !this.host) return;
+    const width = this.host.clientWidth;
+    const height = this.host.clientHeight;
+    if (width > 0 && height > 0) this.chart.resize(width, height);
+  }
+
   destroy(): void {
     this.chart?.remove();
     this.chart = null;

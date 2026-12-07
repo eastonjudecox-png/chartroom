@@ -285,6 +285,9 @@ h1, h2, h3, p { margin: 0; }
   max-width: none;
   box-sizing: border-box;
 }
+.chart-resize { display: flex; align-items: center; gap: 8px; padding: 4px 12px 8px; }
+.chart-resize button { min-width: 44px; min-height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-weight: 700; }
+.chart-grip { flex: 1; cursor: ns-resize; touch-action: none; color: var(--muted); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
 .readout { min-height: 18px; color: var(--muted); font-size: 12px; padding: 6px 16px 12px; }
 .pattern-list { display: flex; gap: 8px; overflow: auto; padding: 0 14px 14px; }
 .pattern-chip {
@@ -495,12 +498,12 @@ select.bare {
   .desk > .chart-card .chart-host { flex: 1; height: auto; min-height: 280px; }
   .desk > .ticket { grid-column: 3; grid-row: 1 / span 2; overflow: auto; }
   .desk > .blotter { grid-column: 1 / span 2; grid-row: 2; overflow: auto; }
-  .desk.trade-focus { grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: 240px minmax(280px, 1fr); }
+  .desk.trade-focus { grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: auto minmax(200px, 1fr); }
   .desk.trade-focus > .watch { display: none; }
   .desk.trade-focus > .chart-card { grid-column: 1; grid-row: 1; }
   .desk.trade-focus > .blotter { grid-column: 1; grid-row: 2; }
   .desk.trade-focus > .ticket { grid-column: 2; grid-row: 1 / span 2; }
-  .desk.trade-focus > .chart-card .chart-host { min-height: 150px; }
+  .desk.trade-focus > .chart-card .chart-host { height: var(--trade-chart-h, 420px); min-height: 240px; flex: none; }
   .only-mobile-trade { display: none; }
   .lesson-grid { grid-template-columns: 1fr 1fr; }
   .setting-grid { grid-template-columns: 1fr 1fr; }
@@ -537,7 +540,8 @@ select.bare {
   .meme-split > .chart-card,
   .meme-split > .ticket { width: 100%; min-width: 0; }
   .route-chart .ticket, .route-chart .blotter, .route-chart .watch { display: none; }
-  .route-trade .chart-card, .route-trade .watch { display: none; }
+  .route-trade .watch { display: none; }
+  .route-trade .chart-host { height: var(--trade-chart-h, 420px); min-height: 240px; }
   .head-px { font-size: 26px; }
   .toasts { left: 12px; bottom: calc(92px + env(safe-area-inset-bottom)); }
   #risk-panel { scroll-margin-bottom: 140px; }
