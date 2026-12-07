@@ -3,6 +3,12 @@ export type MarketKind = 'perp' | 'spot';
 export type CloseReason = 'market' | 'partial' | 'stop' | 'take-profit' | 'liquidation';
 export type FillType = 'market' | 'limit' | 'stop' | 'take-profit' | 'liquidation';
 
+export interface ExitLevel {
+  price: number;
+  /** Share of the size when the level was armed. */
+  fraction: number;
+}
+
 export interface Position {
   id: string;
   kind: MarketKind;
@@ -20,6 +26,10 @@ export interface Position {
   costAccount: number;
   stopLoss?: number;
   takeProfit?: number;
+  /** Partial safety exits. Fractions refer to exitBasis, or to size when the position opened. */
+  stops?: ExitLevel[];
+  takes?: ExitLevel[];
+  exitBasis?: number;
   openedAt: number;
   feesAccount: number;
   iconUrl?: string;
@@ -40,6 +50,8 @@ export interface WorkingOrder {
   leverage: number;
   stopLoss?: number;
   takeProfit?: number;
+  stops?: ExitLevel[];
+  takes?: ExitLevel[];
   reservedAccount: number;
   createdAt: number;
   szDecimals: number;

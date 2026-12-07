@@ -5,6 +5,7 @@ import { fetchFx, type FxQuote } from '../data/fx';
 import { MarketHub } from '../data/marketHub';
 import { createLiveMemeFeed } from '../data/memes/sources';
 import type { MemeToken } from '../data/memes/types';
+import { planExits } from '../engine/exits';
 import { detectPatterns } from '../engine/patterns';
 import type { Candle } from '../data/types';
 import { cancelOrder, closePosition, openPerp, openSpot, step, unrealizedAccount } from '../engine/matching';
@@ -89,7 +90,18 @@ export class App {
   private fx: FxQuote | null = null;
   private prices: Record<string, number> = {};
   private prev: Record<string, number | undefined> = {};
-  private ticket: TicketDraft = { side: 'long', orderType: 'market', leverage: 2, sizing: 'margin', amount: '250', limit: '', stop: '', take: '' };
+  private ticket: TicketDraft = {
+    side: 'long',
+    orderType: 'market',
+    leverage: 2,
+    sizing: 'margin',
+    amount: '250',
+    limit: '',
+    stop: '',
+    take: '',
+    stops: [{ price: '', pct: '100' }],
+    takes: [{ price: '', pct: '' }],
+  };
   private memeAmount = '100';
   private memeStop = '';
   private memeTake = '';
@@ -412,9 +424,9 @@ export class App {
     this.patchAccount();
   }
 
-  private renderScreen(): void {
+  private renderScreen(capture = true): void {
     if (this.locked || this.gated()) return;
-    this.capture();
+    if (capture) this.capture();
     const screen = document.getElementById('screen');
     if (!screen) return;
     const view = this.model();
@@ -445,6 +457,7 @@ export class App {
     }
     if (fit) this.lastFit = fitKey;
     if (view.route === 'trade') requestAnimationFrame(() => this.chart.refit());
+    this.chart.setProtectionLines(this.protectionLines());
     document.querySelectorAll<HTMLImageElement>('img[data-fallback]').forEach((img) => {
       img.addEventListener('error', () => {
         const span = document.createElement('span');
@@ -481,9 +494,18 @@ export class App {
         this.learnQuery = (target as HTMLInputElement).value;
         const list = document.getElementById('glossary-list');
         if (list) list.innerHTML = glossaryListHtml(this.model());
-      } else if (target.id === 'ticket-amount' || target.id === 'ticket-stop' || target.id === 'ticket-limit' || target.id === 'ticket-take' || target.id === 'meme-amount' || target.id === 'meme-stop' || target.id === 'meme-take') {
+      } else if (
+        target.id === 'ticket-amount' ||
+        target.id === 'ticket-limit' ||
+        target.id === 'meme-amount' ||
+        target.id === 'meme-stop' ||
+        target.id === 'meme-take' ||
+        target.matches('[data-exit-price], [data-exit-pct]')
+      ) {
         this.capture();
         this.patchRisk();
+        this.paintExitHints();
+        this.chart.setProtectionLines(this.protectionLines());
       }
     };
   }
@@ -555,7 +577,20 @@ export class App {
     else if (action === 'chart-smaller') this.nudgeTradeChart(-TRADE_CHART_STEP);
     else if (action === 'chart-larger') this.nudgeTradeChart(TRADE_CHART_STEP);
     else if (action === 'chart-reset') this.applyTradeChartHeight(TRADE_CHART_DEFAULT, true);
-    else if (action === 'submit-order') this.submitPerp();
+    else if (action === 'add-exit') {
+      this.capture();
+      const kind = button.dataset.kind === 'take' ? 'takes' : 'stops';
+      const rows = this.ticket[kind] ?? [];
+      this.ticket[kind] = [...rows, { price: '', pct: '' }];
+      this.renderScreen(false);
+    } else if (action === 'remove-exit') {
+      this.capture();
+      const kind = button.dataset.kind === 'take' ? 'takes' : 'stops';
+      const index = Number(button.dataset.index);
+      const rows = (this.ticket[kind] ?? []).filter((_, row) => row !== index);
+      this.ticket[kind] = rows.length ? rows : [{ price: '', pct: kind === 'stops' ? '100' : '' }];
+      this.renderScreen(false);
+    } else if (action === 'submit-order') this.submitPerp();
     else if (action === 'close-pos') this.askClose(button.dataset.id ?? '', 1);
     else if (action === 'close-part') {
       const id = button.dataset.id ?? '';
@@ -705,16 +740,68 @@ export class App {
     this.paintChrome();
   }
 
+  private paintExitHints(): void {
+    const quote = this.hub.quote(this.model().symbol);
+    const ref = this.ticket.orderType === 'limit' && Number(this.ticket.limit) > 0 ? Number(this.ticket.limit) : quote?.price ?? 0;
+    if (!(ref > 0)) return;
+    for (const kind of ['stop', 'take'] as const) {
+      const hint = this.root.querySelector(`[data-exit-hint="${kind}"]`);
+      if (!hint) continue;
+      const rows = (kind === 'stop' ? this.ticket.stops : this.ticket.takes) ?? [];
+      const planned = planExits(this.ticket.side, ref, kind === 'stop' ? rows : [], kind === 'take' ? rows : []);
+      if (!planned.ok) hint.textContent = planned.error;
+      else {
+        const remainder = kind === 'stop' ? planned.plan.stopRemainder : planned.plan.takeRemainder;
+        hint.textContent = `Remainder ${Math.round(remainder * 100)}% stays open.`;
+      }
+    }
+  }
+
+  private readExitRows(kind: 'stop' | 'take'): { price: string; pct: string }[] | null {
+    const rows = [...this.root.querySelectorAll<HTMLElement>(`[data-exit="${kind}"]`)];
+    if (!rows.length) return null;
+    return rows.map((row) => ({
+      price: (row.querySelector('[data-exit-price]') as HTMLInputElement | null)?.value ?? '',
+      pct: (row.querySelector('[data-exit-pct]') as HTMLInputElement | null)?.value ?? '',
+    }));
+  }
+
+  private protectionLines(): { price: number; title: string; color: string }[] {
+    const fromRows = (rows: { price: string }[] | undefined, prefix: string, color: string) =>
+      (rows ?? [])
+        .map((row, index) => ({ price: Number(row.price), title: `${prefix}${index + 1}`, color }))
+        .filter((line) => line.price > 0);
+    const draft = [
+      ...fromRows(this.ticket.takes, 'TP', '#16A34A'),
+      ...fromRows(this.ticket.stops, 'SL', '#D45D56'),
+    ];
+    if (draft.length) return draft;
+    const position = this.store.snapshot.book.positions.find((item) => item.coin === this.model().symbol);
+    if (!position) return [];
+    const stops = position.stops?.length ? position.stops : position.stopLoss ? [{ price: position.stopLoss }] : [];
+    const takes = position.takes?.length ? position.takes : position.takeProfit ? [{ price: position.takeProfit }] : [];
+    return [
+      ...takes.map((level, index) => ({ price: level.price, title: `TP${index + 1}`, color: '#16A34A' })),
+      ...stops.map((level, index) => ({ price: level.price, title: `SL${index + 1}`, color: '#D45D56' })),
+    ];
+  }
+
   private capture(): void {
     const read = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value;
     const amount = read('ticket-amount');
     if (amount !== undefined) this.ticket.amount = amount;
     const limit = read('ticket-limit');
     if (limit !== undefined) this.ticket.limit = limit;
-    const stop = read('ticket-stop');
-    if (stop !== undefined) this.ticket.stop = stop;
-    const take = read('ticket-take');
-    if (take !== undefined) this.ticket.take = take;
+    const stops = this.readExitRows('stop');
+    if (stops) {
+      this.ticket.stops = stops;
+      this.ticket.stop = stops.find((row) => row.price.trim())?.price ?? '';
+    }
+    const takes = this.readExitRows('take');
+    if (takes) {
+      this.ticket.takes = takes;
+      this.ticket.take = takes.find((row) => row.price.trim())?.price ?? '';
+    }
     const memeAmount = read('meme-amount');
     if (memeAmount !== undefined) this.memeAmount = memeAmount;
     const memeStop = read('meme-stop');
@@ -752,6 +839,13 @@ export class App {
       this.setOrderError();
       return;
     }
+    const ref = this.ticket.orderType === 'limit' && Number(this.ticket.limit) > 0 ? Number(this.ticket.limit) : quote.price;
+    const planned = planExits(this.ticket.side, ref, this.ticket.stops ?? [], this.ticket.takes ?? []);
+    if (!planned.ok) {
+      this.orderError = planned.error;
+      this.setOrderError();
+      return;
+    }
     const optional = (value: string) => {
       if (!value.trim()) return undefined;
       const parsed = Number(value);
@@ -773,8 +867,8 @@ export class App {
         },
         orderType: this.ticket.orderType,
         limitPrice: optional(this.ticket.limit),
-        stopLoss: optional(this.ticket.stop),
-        takeProfit: optional(this.ticket.take),
+        stops: planned.plan.stops,
+        takes: planned.plan.takes,
       },
       this.env(quote.price),
     );

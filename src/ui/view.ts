@@ -6,6 +6,7 @@ import { assessRisk, type RiskView } from '../engine/risk';
 import type { Book, JournalEntry, Position, Side } from '../engine/types';
 import { equity, unrealizedAccount } from '../engine/matching';
 import type { PatternHit } from '../engine/patterns';
+import { planExits } from '../engine/exits';
 import { lessons } from '../content/learn';
 import { terms } from '../glossary/terms';
 import type { Settings } from '../storage/schema';
@@ -36,6 +37,8 @@ export interface TicketDraft {
   limit: string;
   stop: string;
   take: string;
+  stops?: { price: string; pct: string }[];
+  takes?: { price: string; pct: string }[];
 }
 
 export interface ViewModel {
@@ -341,6 +344,44 @@ export function riskHtml(risk: RiskView | null, view: ViewModel, kind: 'perp' | 
   </div>`;
 }
 
+function exitRows(view: ViewModel, kind: 'stop' | 'take'): { price: string; pct: string }[] {
+  const rows = kind === 'stop' ? view.ticket.stops : view.ticket.takes;
+  if (rows?.length) return rows;
+  const single = kind === 'stop' ? view.ticket.stop : view.ticket.take;
+  return [{ price: single, pct: kind === 'stop' ? '100' : '' }];
+}
+
+function exitEditor(view: ViewModel, kind: 'stop' | 'take', label: string): string {
+  const rows = exitRows(view, kind);
+  const quote = selectedQuote(view);
+  const ref = view.ticket.orderType === 'limit' && Number(view.ticket.limit) > 0 ? Number(view.ticket.limit) : quote?.price ?? 0;
+  const planned = ref > 0 ? planExits(view.ticket.side, ref, kind === 'stop' ? rows : [], kind === 'take' ? rows : []) : null;
+  const remainder = planned?.ok ? (kind === 'stop' ? planned.plan.stopRemainder : planned.plan.takeRemainder) : null;
+  const name = kind === 'stop' ? 'stop-loss' : 'take-profit';
+  return `<div class="exit-block">
+    <div class="exit-head"><span class="label-row">${term(name, label)}</span><button type="button" class="text-btn" data-action="add-exit" data-kind="${kind}">Add</button></div>
+    ${rows
+      .map(
+        (row, index) => `<div class="exit-row" data-exit="${kind}">
+      <input data-exit-price inputmode="decimal" value="${esc(row.price)}" aria-label="${label} ${index + 1} price" placeholder="Price" />
+      <input data-exit-pct inputmode="decimal" value="${esc(row.pct)}" aria-label="${label} ${index + 1} percent" placeholder="%" />
+      ${rows.length > 1 ? `<button type="button" class="text-btn" data-action="remove-exit" data-kind="${kind}" data-index="${index}" aria-label="Remove ${label} ${index + 1}">×</button>` : '<span></span>'}
+    </div>`,
+      )
+      .join('')}
+    <p class="help" data-exit-hint="${kind}">${remainder === null ? '' : `Remainder ${Math.round(remainder * 100)}% stays open.`}</p>
+  </div>`;
+}
+
+function exitLabels(position: Position): string {
+  const stops = position.stops?.length ? position.stops : position.stopLoss ? [{ price: position.stopLoss, fraction: 1 }] : [];
+  const takes = position.takes?.length ? position.takes : position.takeProfit ? [{ price: position.takeProfit, fraction: 1 }] : [];
+  return [
+    ...stops.map((level, index) => `<span>SL${index + 1} <strong class="num">${formatPx(level.price)}</strong> ${Math.round(level.fraction * 100)}%</span>`),
+    ...takes.map((level, index) => `<span>TP${index + 1} <strong class="num">${formatPx(level.price)}</strong> ${Math.round(level.fraction * 100)}%</span>`),
+  ].join('');
+}
+
 function ticketHtml(view: ViewModel): string {
   const quote = selectedQuote(view);
   const beginner = !hasPremium();
@@ -390,10 +431,8 @@ function ticketHtml(view: ViewModel): string {
         .join('')}</div>
     </div>
     ${view.ticket.orderType === 'limit' ? `<label class="field"><span class="label-row">Limit price</span><span class="field-box"><input id="ticket-limit" inputmode="decimal" value="${esc(view.ticket.limit)}" aria-label="Limit price" /><span class="unit">USD</span></span></label>` : ''}
-    <div class="two">
-      <label class="field"><span class="label-row">${beginner ? term('stop-loss', 'Safety exit') : term('stop-loss', 'Stop-loss')}</span><span class="field-box"><input id="ticket-stop" inputmode="decimal" value="${esc(view.ticket.stop)}" aria-label="Stop-loss" /></span></label>
-      <label class="field"><span class="label-row">${beginner ? term('take-profit', 'Target') : term('take-profit', 'Take-profit')}</span><span class="field-box"><input id="ticket-take" inputmode="decimal" value="${esc(view.ticket.take)}" aria-label="Take-profit" /></span></label>
-    </div>
+    ${exitEditor(view, 'take', beginner ? 'Target' : 'Take-profit')}
+    ${exitEditor(view, 'stop', beginner ? 'Safety exit' : 'Stop-loss')}
     <div id="risk-panel">${riskHtml(risk, view, 'perp')}</div>
     <button type="button" class="btn btn-primary btn-block" data-action="submit-order">${view.ticket.side === 'long' ? 'Open long' : 'Open short'}</button>
     <p class="help num">Buying power ${formatMoney(view.book.cash, view.settings.currency)} · ${view.ticket.orderType === 'limit' ? 'Maker' : 'Taker'} ${formatPct((view.ticket.orderType === 'limit' ? view.settings.makerFee : view.settings.takerFee) * 100, 3)}</p>
@@ -431,8 +470,7 @@ function positionRow(position: Position, view: ViewModel): string {
       <span>Size <strong class="num">${formatSize(position.size, position.kind === 'spot' ? 4 : 5)}</strong></span>
       <span>Entry <strong class="num">${formatPx(position.entryPrice)}</strong></span>
       <span>Last <strong class="num" data-live="px" data-coin="${esc(position.coin)}">${formatPx(price)}</strong></span>
-      ${position.stopLoss ? `<span>Stop <strong class="num">${formatPx(position.stopLoss)}</strong></span>` : ''}
-      ${position.takeProfit ? `<span>Target <strong class="num">${formatPx(position.takeProfit)}</strong></span>` : ''}
+      ${exitLabels(position)}
     </div>
     <div class="pos-actions">
       <button type="button" class="btn" data-action="close-pos" data-id="${esc(position.id)}">Close</button>
