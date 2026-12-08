@@ -108,6 +108,10 @@ export class App {
   private authEmail = '';
   private authError = '';
   private authNotice = '';
+  private authPassword = '';
+  private authBusy: '' | 'google' | 'email' | 'reset' | 'resend' | 'recheck' = '';
+  private resendReadyAt = 0;
+  private resendTimer = 0;
   private authSession: AuthSession | null = null;
   private sessionUser: SessionUser | null = null;
   private owner = false;
@@ -167,9 +171,12 @@ export class App {
       this.signedInLabel = user.email || user.displayName || 'Signed in';
       this.authEmail = user.email ?? this.authEmail;
       if (needsEmailVerification(user)) {
+        const opened = this.authGate !== 'verify';
         this.authGate = 'verify';
         this.shell = false;
+        if (opened && this.resendReadyAt < Date.now()) this.resendReadyAt = Date.now() + 60_000;
         this.render();
+        this.tickResend();
         return;
       }
       const firstSight = user.uid !== this.seenUid;
@@ -195,6 +202,35 @@ export class App {
   private readAuthEmail(): void {
     const email = (document.getElementById('auth-email') as HTMLInputElement | null)?.value;
     if (email !== undefined) this.authEmail = email.trim();
+    const password = (document.getElementById('auth-password') as HTMLInputElement | null)?.value;
+    if (password !== undefined) this.authPassword = password;
+  }
+
+  private resendSeconds(): number {
+    return Math.max(0, Math.ceil((this.resendReadyAt - Date.now()) / 1000));
+  }
+
+  private tickResend(): void {
+    window.clearInterval(this.resendTimer);
+    if (this.resendSeconds() <= 0) return;
+    this.resendTimer = window.setInterval(() => {
+      if (this.authGate !== 'verify') {
+        window.clearInterval(this.resendTimer);
+        return;
+      }
+      const left = this.resendSeconds();
+      const button = this.root.querySelector<HTMLButtonElement>('[data-action="auth-resend"]');
+      if (button && this.authBusy !== 'resend') {
+        button.disabled = left > 0;
+        button.textContent = left > 0 ? `Resend in ${left}s` : 'Resend email';
+      }
+      if (left <= 0) window.clearInterval(this.resendTimer);
+    }, 250);
+  }
+
+  private armResendCooldown(): void {
+    this.resendReadyAt = Date.now() + 60_000;
+    this.tickResend();
   }
 
   private async submitAuth(): Promise<void> {
@@ -204,15 +240,21 @@ export class App {
     this.authError = '';
     this.authNotice = '';
     if (!this.authEmail || password.length < 6) {
-      this.authError = password.length < 6 ? 'Use at least 6 characters.' : 'Enter your email and password.';
+      this.authError = password.length < 6 ? 'That password is too weak. Use at least 6 characters.' : 'Enter your email and password.';
+      this.authBusy = '';
       this.render();
       return;
     }
+    this.authBusy = 'email';
+    this.render();
     try {
       if (this.authMode === 'sign-up') await this.authSession.signUp(this.authEmail, password);
       else await this.authSession.signInEmail(this.authEmail, password);
+      this.authBusy = '';
+      this.authPassword = '';
     } catch (error) {
       this.authError = authErrorMessage(error);
+      this.authBusy = '';
       this.render();
     }
   }
@@ -221,10 +263,14 @@ export class App {
     if (!this.authSession) return;
     this.authError = '';
     this.authNotice = '';
+    this.authBusy = 'google';
+    this.render();
     try {
       await this.authSession.signInGoogle();
+      this.authBusy = '';
     } catch (error) {
       this.authError = authErrorMessage(error);
+      this.authBusy = '';
       if (this.authGate === 'login') this.render();
     }
   }
@@ -239,12 +285,15 @@ export class App {
       this.render();
       return;
     }
+    this.authBusy = 'reset';
+    this.render();
     try {
       await this.authSession.resetPassword(this.authEmail);
       this.authNotice = 'Password reset email sent.';
     } catch (error) {
       this.authError = authErrorMessage(error);
     }
+    this.authBusy = '';
     this.render();
   }
 
@@ -353,13 +402,19 @@ export class App {
       return;
     }
     if (this.authGate === 'login') {
-      this.root.innerHTML = loginHtml(this.authMode, this.authEmail, this.authError, this.authNotice);
+      this.root.innerHTML = loginHtml(this.authMode, this.authEmail, this.authError, this.authNotice, this.authBusy === 'google' || this.authBusy === 'email' || this.authBusy === 'reset' ? this.authBusy : '', this.authPassword);
       this.shell = false;
       this.bindOnce();
       return;
     }
     if (this.authGate === 'verify') {
-      this.root.innerHTML = verifyEmailHtml(this.authEmail, this.authError, this.authNotice);
+      this.root.innerHTML = verifyEmailHtml(
+        this.authEmail,
+        this.authError,
+        this.authNotice,
+        this.resendSeconds(),
+        this.authBusy === 'resend' || this.authBusy === 'recheck' ? this.authBusy : '',
+      );
       this.shell = false;
       this.bindOnce();
       return;
@@ -505,24 +560,45 @@ export class App {
       await this.resetPassword();
       return;
     }
+    if (action === 'auth-show-password') {
+      const id = button.dataset.target || 'auth-password';
+      const input = document.getElementById(id) as HTMLInputElement | null;
+      if (!input) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      button.setAttribute('aria-pressed', show ? 'true' : 'false');
+      button.textContent = show ? 'Hide' : 'Show';
+      button.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      return;
+    }
     if (action === 'auth-resend') {
+      if (this.resendSeconds() > 0 || !this.authSession) return;
       this.authError = '';
       this.authNotice = '';
+      this.authBusy = 'resend';
+      this.render();
       try {
-        await this.authSession?.resendVerification();
+        await this.authSession.resendVerification();
         this.authNotice = 'Verification email sent.';
+        this.armResendCooldown();
       } catch (error) {
         this.authError = authErrorMessage(error);
       }
+      this.authBusy = '';
       this.render();
+      this.tickResend();
       return;
     }
     if (action === 'auth-recheck') {
       this.authError = '';
+      this.authBusy = 'recheck';
+      this.render();
       try {
         await this.authSession?.reloadUser();
+        this.authBusy = '';
       } catch (error) {
         this.authError = authErrorMessage(error);
+        this.authBusy = '';
         this.render();
       }
       return;

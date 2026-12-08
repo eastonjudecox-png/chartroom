@@ -117,47 +117,91 @@ export function authLoadingHtml(): string {
   </section>`;
 }
 
-export function loginHtml(mode: 'sign-in' | 'sign-up', email = '', error = '', notice = ''): string {
+const googleMark = `<svg class="google-g" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.964 10.706A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.706V4.962H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.038l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.962L3.964 7.294C4.672 5.163 6.656 3.58 9 3.58z"/></svg>`;
+
+const envelopeMark = `<svg class="auth-envelope" viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="10" width="40" height="28" rx="6" fill="none" stroke="#141B2D" stroke-width="2.4"/><path d="M6 14l18 13L42 14" fill="none" stroke="#16A34A" stroke-width="2.4" stroke-linejoin="round"/></svg>`;
+
+function authAlert(error: string, notice: string): string {
+  return `${notice ? `<p class="auth-notice" role="status">${esc(notice)}</p>` : ''}${error ? `<p class="auth-error" role="alert">${esc(error)}</p>` : ''}`;
+}
+
+export function loginHtml(
+  mode: 'sign-in' | 'sign-up',
+  email = '',
+  error = '',
+  notice = '',
+  busy: '' | 'google' | 'email' | 'reset' = '',
+  password = '',
+): string {
   const signingUp = mode === 'sign-up';
-  return `<section class="lock" data-screen="login">
-    <div class="lock-card">
-      ${markSvg('#141B2D', '#141B2D', '#16A34A', 72)}
-      <h1>${signingUp ? 'Create account' : 'Sign in'}</h1>
-      <p class="help">${signingUp ? 'Use your email. We will send a verification link before the desk opens.' : 'Sign in to open the paper desk. Your session stays in this browser until you sign out.'}</p>
-      <form class="auth-form" data-form="auth">
-        <label class="field">Email<input id="auth-email" class="bare" style="padding:0 12px" type="email" autocomplete="email" value="${esc(email)}" required /></label>
-        <label class="field">Password<input id="auth-password" class="bare" style="padding:0 12px" type="password" autocomplete="${signingUp ? 'new-password' : 'current-password'}" minlength="6" required /></label>
-        <button type="submit" class="btn btn-primary">${signingUp ? 'Create account' : 'Sign in'}</button>
-        ${signingUp ? '' : '<button type="button" class="btn" data-action="auth-reset">Email me a password reset</button>'}
-      </form>
-      <div class="login-actions">
-        <button type="button" class="btn" data-action="sign-in-google">Continue with Google</button>
-        <div class="auth-switch">
-          <button type="button" class="text-btn" data-action="auth-mode" data-mode="${signingUp ? 'sign-in' : 'sign-up'}">${signingUp ? 'Already have an account? Sign in' : 'Need an account? Sign up'}</button>
-        </div>
+  const emailLabel = busy === 'email' ? (signingUp ? 'Creating account…' : 'Signing in…') : signingUp ? 'Create account' : 'Sign in';
+  const googleLabel = busy === 'google' ? 'Connecting…' : 'Continue with Google';
+  return `<section class="auth-gate" data-screen="login">
+    <div class="auth-card">
+      <div class="auth-brand">${markSvg('#141B2D', '#F4F2EC', '#16A34A', 44)}<div><div class="auth-name">Chartroom</div><p class="auth-tag">Paper trading. No real money.</p></div></div>
+      <button type="button" class="btn auth-google" data-action="sign-in-google" ${busy ? 'disabled' : ''} aria-busy="${busy === 'google'}">${googleMark}<span>${googleLabel}</span></button>
+      <div class="auth-or" role="separator"><span>or</span></div>
+      <div class="auth-tabs" role="tablist" aria-label="Account">
+        <button type="button" role="tab" class="${signingUp ? '' : 'active'}" aria-selected="${signingUp ? 'false' : 'true'}" data-action="auth-mode" data-mode="sign-in" ${busy ? 'disabled' : ''}>Sign in</button>
+        <button type="button" role="tab" class="${signingUp ? 'active' : ''}" aria-selected="${signingUp ? 'true' : 'false'}" data-action="auth-mode" data-mode="sign-up" ${busy ? 'disabled' : ''}>Create account</button>
       </div>
-      <p class="help" ${notice ? '' : 'hidden'}>${esc(notice)}</p>
-      <p class="order-error" ${error ? '' : 'hidden'}>${esc(error)}</p>
+      <form class="auth-form" data-form="auth">
+        <label class="field">Email<input id="auth-email" type="email" autocomplete="email" inputmode="email" value="${esc(email)}" required ${busy ? 'disabled' : ''} /></label>
+        <label class="field">Password<span class="auth-pass"><input id="auth-password" type="password" autocomplete="${signingUp ? 'new-password' : 'current-password'}" minlength="6" value="${esc(password)}" required ${busy ? 'disabled' : ''} /><button type="button" class="auth-show" data-action="auth-show-password" aria-pressed="false" aria-label="Show password">Show</button></span></label>
+        ${signingUp ? '' : `<button type="button" class="auth-forgot" data-action="auth-reset" ${busy ? 'disabled' : ''}>${busy === 'reset' ? 'Sending reset email…' : 'Forgot password?'}</button>`}
+        ${authAlert(error, notice)}
+        <button type="submit" class="btn btn-primary btn-block" ${busy ? 'disabled' : ''} aria-busy="${busy === 'email'}">${emailLabel}</button>
+      </form>
     </div>
-    <p class="lock-note">${esc(config.disclaimer)} Paper only. Signing in does not connect a wallet or place a real order.</p>
   </section>`;
 }
 
-export function verifyEmailHtml(email: string, error = '', notice = ''): string {
-  return `<section class="lock" data-screen="verify-email">
-    <div class="lock-card">
-      ${markSvg('#141B2D', '#141B2D', '#16A34A', 72)}
+export function verifyEmailHtml(email: string, error = '', notice = '', resendSeconds = 0, busy: '' | 'resend' | 'recheck' = ''): string {
+  const waiting = resendSeconds > 0 || busy === 'resend';
+  const resendLabel = busy === 'resend' ? 'Sending…' : resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend email';
+  return `<section class="auth-gate" data-screen="verify-email">
+    <div class="auth-card">
+      <div class="auth-brand">${markSvg('#141B2D', '#F4F2EC', '#16A34A', 44)}<div><div class="auth-name">Chartroom</div><p class="auth-tag">Paper trading. No real money.</p></div></div>
+      <div class="auth-icon" aria-hidden="true">${envelopeMark}</div>
       <h1>Verify your email</h1>
-      <p class="help">We sent a link to ${esc(email || 'your inbox')}. The paper desk stays closed until that address is verified.</p>
-      <div class="login-actions">
-        <button type="button" class="btn btn-primary" data-action="auth-recheck">I've verified</button>
-        <button type="button" class="btn" data-action="auth-resend">Resend email</button>
-        <button type="button" class="btn" data-action="sign-out">Sign out</button>
+      <p class="auth-copy">We sent a link to <strong>${esc(email || 'your inbox')}</strong>.</p>
+      <p class="auth-tip">Check spam or promotions if it is not in your inbox.</p>
+      ${authAlert(error, notice)}
+      <div class="auth-actions">
+        <button type="button" class="btn btn-primary btn-block" data-action="auth-recheck" ${busy ? 'disabled' : ''} aria-busy="${busy === 'recheck'}">${busy === 'recheck' ? 'Checking…' : "I've verified"}</button>
+        <button type="button" class="btn btn-block" data-action="auth-resend" ${waiting ? 'disabled' : ''} aria-busy="${busy === 'resend'}">${resendLabel}</button>
+        <button type="button" class="auth-forgot" data-action="sign-out" ${busy ? 'disabled' : ''}>Use a different account</button>
       </div>
-      <p class="help" ${notice ? '' : 'hidden'}>${esc(notice)}</p>
-      <p class="order-error" ${error ? '' : 'hidden'}>${esc(error)}</p>
     </div>
-    <p class="lock-note">${esc(config.disclaimer)}</p>
+  </section>`;
+}
+
+export function actionCardHtml(title: string, copy: string, body = '', error = ''): string {
+  const home = import.meta.env?.BASE_URL || '/';
+  return `<section class="auth-gate" data-screen="auth-action">
+    <div class="auth-card">
+      <div class="auth-brand">${markSvg('#141B2D', '#F4F2EC', '#16A34A', 44)}<div><div class="auth-name">Chartroom</div><p class="auth-tag">Paper trading. No real money.</p></div></div>
+      <h1>${esc(title)}</h1>
+      <p class="auth-copy">${copy}</p>
+      ${error ? `<p class="auth-error" role="alert">${esc(error)}</p>` : ''}
+      ${body}
+      <a class="btn btn-primary btn-block" href="${esc(home)}">Continue to Chartroom</a>
+    </div>
+  </section>`;
+}
+
+export function resetPasswordHtml(email: string, error = '', busy = false): string {
+  return `<section class="auth-gate" data-screen="auth-action">
+    <div class="auth-card">
+      <div class="auth-brand">${markSvg('#141B2D', '#F4F2EC', '#16A34A', 44)}<div><div class="auth-name">Chartroom</div><p class="auth-tag">Paper trading. No real money.</p></div></div>
+      <h1>Choose a new password</h1>
+      <p class="auth-copy">For <strong>${esc(email || 'your account')}</strong>.</p>
+      <form class="auth-form" data-form="reset">
+        <label class="field">New password<span class="auth-pass"><input id="reset-password" type="password" autocomplete="new-password" minlength="6" required ${busy ? 'disabled' : ''} /><button type="button" class="auth-show" data-action="auth-show-password" data-target="reset-password" aria-pressed="false" aria-label="Show password">Show</button></span></label>
+        ${error ? `<p class="auth-error" role="alert">${esc(error)}</p>` : ''}
+        <button type="submit" class="btn btn-primary btn-block" ${busy ? 'disabled' : ''} aria-busy="${busy}">${busy ? 'Saving…' : 'Save password'}</button>
+      </form>
+    </div>
   </section>`;
 }
 
